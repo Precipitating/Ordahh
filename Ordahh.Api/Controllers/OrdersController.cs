@@ -125,6 +125,8 @@ public class OrdersController : ControllerBase
         else
         {
             order.Status = request.Status;
+            if (request.Status == OrderStatus.Completed)
+                order.CompletedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync();
         }
 

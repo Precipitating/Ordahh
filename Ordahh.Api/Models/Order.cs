@@ -9,6 +9,8 @@ public class Order
     public OrderStatus Status { get; set; } = OrderStatus.Received;
     public decimal Total { get; set; }
 
+    public DateTime? CompletedAt { get; set; }
+
 }
 public enum OrderStatus
 {

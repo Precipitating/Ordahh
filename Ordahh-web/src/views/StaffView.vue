@@ -50,10 +50,6 @@ const columns = [
 
 // ------------------------------------------------------------------------------------------- //
 
-function logout() {
-    auth.logout()
-    router.push('/login')
-}
 
 
 // the closed columns only appear when the checkbox is ticked
@@ -196,8 +192,6 @@ async function changeStatus(order, newStatus) {
                 <input type="checkbox" v-model="showClosed" />
                 Show completed and cancelled
             </label>
-
-            <button v-if="auth.isLoggedIn" class="logout" @click="logout">Log out</button>
         </div>
 
         <p v-if="statusError" class="error">{{ statusError }}</p>

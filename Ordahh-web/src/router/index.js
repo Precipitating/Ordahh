@@ -4,6 +4,7 @@ import StaffView from '../views/StaffView.vue'
 import LoginView from '../views/LoginView.vue'
 import StaffMenuView from '../views/StaffMenuView.vue'
 import TrackView from '../views/TrackView.vue'
+import SalesView from '../views/SalesView.vue'
 import { useAuthStore } from '../stores/auth';
 
 const routes = [
@@ -12,6 +13,8 @@ const routes = [
     { path: '/login', component: LoginView },
     { path: '/track/:code', component: TrackView },
     { path: '/staff/menu', component: StaffMenuView, meta: { requiresAuth: true } },
+    { path: '/staff/sales', component: SalesView, meta: { requiresAuth: true } },
+
 ]
 
 

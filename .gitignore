@@ -2,3 +2,5 @@
 jwtkey.txt
 Ordahh.Api.Tests/bin/
 Ordahh.Api.Tests/obj/
+*.db-shm
+*.db-wal

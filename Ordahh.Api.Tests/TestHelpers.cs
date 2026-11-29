@@ -129,4 +129,26 @@ public static class TestHelpers
     }
 
 
+    public static async Task<DateTime?> GetCompletedAtAsync(TestFactory factory, int orderId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDBContext>();
+        return (await db.Orders.SingleAsync(o => o.Id == orderId)).CompletedAt;
+    }
+
+    // lets a test put an order at any point in time without waiting for it
+    public static async Task SetOrderTimesAsync(
+        TestFactory factory, int orderId, DateTime createdAt,
+        OrderStatus? status = null, DateTime? completedAt = null)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDBContext>();
+        var order = await db.Orders.SingleAsync(o => o.Id == orderId);
+        order.CreatedAt = createdAt;
+        if (status != null) order.Status = status.Value;
+        order.CompletedAt = completedAt;
+        await db.SaveChangesAsync();
+    }
+
+
 }
