@@ -19,6 +19,7 @@ public class MenuController : ControllerBase
     public async Task<IActionResult> GetMenu()
     {
         var menu = await _db.Categories
+            .Where(c => !c.IsArchived)
             .Select(c => new
             {
                 c.Id,

@@ -11,14 +11,21 @@ const items = ref([])
 const loading = ref(true)
 const error = ref('')
 const actionError = ref('')
-
 const busyId = ref(null)
 const showArchived = ref(false)
+
 // per-row "set stock" inputs, keyed by item id
-const stockDraft = reactive({})   
+const stockDraft = reactive({})
 
+// categories
+const categories = ref([])
+const newCategory = ref('')
+const categoryError = ref('')
+const categoryBusy = ref(false)
+const renamingId = ref(null)
+const renameText = ref('')
 
-// form state: editingId === null means "adding"
+// item form: editingId === null means "adding"
 const formOpen = ref(false)
 const editingId = ref(null)
 const form = ref(emptyForm())
@@ -27,16 +34,16 @@ const saving = ref(false)
 
 // live updates
 const menuConnection = new signalR.HubConnectionBuilder()
-    .withUrl(`${API_URL}/hubs/menu`)
-    .withAutomaticReconnect()
-    .build()
+        .withUrl(`${API_URL}/hubs/menu`)
+        .withAutomaticReconnect()
+        .build()
 
+/** @type {ReturnType<typeof setTimeout> | undefined} */
 let refreshTimer
 
 function emptyForm() {
-    return { name: '', description: '', price: null, categoryId: null, stock: '' }
+        return { name: '', description: '', price: null, categoryId: null, stock: '' }
 }
-
 
 // hide archived rows unless asked; keep them grouped by category, then name
 const visibleItems = computed(() => {
@@ -49,12 +56,14 @@ const visibleItems = computed(() => {
         )
 })
 
-// the dropdown options come from the categories the items already carry
-const categories = computed(() => {
-        const seen = new Map()
-        for (const i of items.value) seen.set(i.categoryId, i.categoryName)
-        return [...seen].map(([id, name]) => ({ id, name }))
-})
+const visibleCategories = computed(() =>
+        categories.value.filter(c => showArchived.value || !c.isArchived)
+)
+
+// the item form offers active categories, plus the item's current one so editing still works
+const selectableCategories = computed(() =>
+        categories.value.filter(c => !c.isArchived || c.id === form.value.categoryId)
+)
 
 async function load() {
         try {
@@ -70,34 +79,115 @@ async function load() {
         }
 }
 
-
-function scheduleRefresh() {
-    clearTimeout(refreshTimer)
-    refreshTimer = setTimeout(load, 500)
+async function loadCategories() {
+        try {
+            const response = await authFetch('/api/admin/categories')
+            if (!response.ok) throw new Error(`Server returned ${response.status}`)
+            categories.value = await response.json()
+        } catch (e) {
+            if (e.message !== 'Session expired') categoryError.value = 'Could not load categories.'
+            console.error(e)
+        }
 }
+
+// a burst of changes (a rush of orders) should cause one refetch, not one per order
+function scheduleRefresh() {
+        clearTimeout(refreshTimer)
+        refreshTimer = setTimeout(() => {
+            load()
+            loadCategories()
+        }, 500)
+}
+
 onMounted(async () => {
-    menuConnection.on('MenuChanged', scheduleRefresh)
-    menuConnection.onreconnected(load)
+        menuConnection.on('MenuChanged', scheduleRefresh)
+        menuConnection.onreconnected(() => {
+            load()
+            loadCategories()
+        })
 
-    try {
-        await menuConnection.start()
-    } catch (e) {
-        console.error('Live menu unavailable', e)
-    }
+        try {
+            await menuConnection.start()
+        } catch (e) {
+            console.error('Live menu unavailable', e)
+        }
 
-    await load()
+        await Promise.all([load(), loadCategories()])
 })
 
 onUnmounted(() => {
-    clearTimeout(refreshTimer)
-    menuConnection.stop()
+        clearTimeout(refreshTimer)
+        menuConnection.stop()
 })
+
 function replaceItem(updated) {
         const index = items.value.findIndex(i => i.id === updated.id)
         if (index !== -1) items.value[index] = updated
 }
 
-// ---- quick toggles ----
+// ---- categories ----
+
+async function sendCategory(path, method, body) {
+        if (categoryBusy.value) return null
+
+        categoryBusy.value = true
+        categoryError.value = ''
+
+        try {
+            const response = await authFetch(`/api/admin/categories${path}`, {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+            })
+
+            if (!response.ok) {
+                categoryError.value = await readError(response, 'Could not save the category.')
+                return null
+            }
+            return await response.json()
+        } catch (e) {
+            if (e.message !== 'Session expired') categoryError.value = 'Could not reach the server.'
+            console.error(e)
+            return null
+        } finally {
+            categoryBusy.value = false
+        }
+}
+
+async function addCategory() {
+        const saved = await sendCategory('', 'POST', { name: newCategory.value })
+        if (!saved) return
+        newCategory.value = ''
+        await loadCategories()
+}
+
+function startRename(category) {
+        renamingId.value = category.id
+        renameText.value = category.name
+        categoryError.value = ''
+}
+
+function cancelRename() {
+        renamingId.value = null
+}
+
+async function saveRename(category) {
+        const saved = await sendCategory(`/${category.id}`, 'PUT', { name: renameText.value })
+        if (!saved) return
+        renamingId.value = null
+        await Promise.all([loadCategories(), load()])   // items show the category name too
+}
+
+async function toggleCategoryArchive(category) {
+        if (!category.isArchived &&
+            !confirm(`Archive "${category.name}"? Customers will no longer see it or its items.`)) return
+
+        const saved = await sendCategory(`/${category.id}/archive`, 'PATCH', { isArchived: !category.isArchived })
+        if (!saved) return
+        await Promise.all([loadCategories(), load()])
+}
+
+// ---- quick toggles on items ----
 
 async function patch(item, part, body) {
         if (busyId.value !== null) return
@@ -148,7 +238,7 @@ function stopTracking(item) {
         return patch(item, 'stock', { stock: null })
 }
 
-// ---- add / edit form ----
+// ---- add / edit item form ----
 
 function startAdd() {
         editingId.value = null
@@ -213,6 +303,7 @@ async function submit() {
             if (editing) replaceItem(saved)
             else items.value.push(saved)
             closeForm()
+            loadCategories()   // item counts changed
         } catch (e) {
             if (e.message !== 'Session expired') formError.value = 'Could not reach the server.'
             console.error(e)
@@ -234,6 +325,37 @@ async function submit() {
             </label>
             <button class="primary" @click="startAdd">Add item</button>
         </div>
+
+        <section class="panel">
+            <h2>Categories</h2>
+
+            <form class="inline-form" @submit.prevent="addCategory">
+                <input v-model="newCategory" required maxlength="50" placeholder="New category name" />
+                <button type="submit" :disabled="categoryBusy">Add category</button>
+            </form>
+
+            <p v-if="categoryError" class="error">{{ categoryError }}</p>
+
+            <ul class="category-list">
+                <li v-for="c in visibleCategories" :key="c.id" :class="{ archived: c.isArchived }">
+                    <form v-if="renamingId === c.id" class="inline-form" @submit.prevent="saveRename(c)">
+                        <input v-model="renameText" required maxlength="50" />
+                        <button type="submit" :disabled="categoryBusy">Save</button>
+                        <button type="button" @click="cancelRename">Cancel</button>
+                    </form>
+
+                    <template v-else>
+                        <span class="cat-name">{{ c.name }}</span>
+                        <span class="muted">{{ c.itemCount }} {{ c.itemCount === 1 ? 'item' : 'items' }}</span>
+                        <span v-if="c.isArchived" class="badge badge-archived">Archived</span>
+                        <button @click="startRename(c)">Rename</button>
+                        <button :disabled="categoryBusy" @click="toggleCategoryArchive(c)">
+                            {{ c.isArchived ? 'Restore' : 'Archive' }}
+                        </button>
+                    </template>
+                </li>
+            </ul>
+        </section>
 
         <p v-if="actionError" class="error">{{ actionError }}</p>
 
@@ -264,7 +386,7 @@ async function submit() {
                 Category
                 <select v-model="form.categoryId" required>
                     <option :value="null" disabled>Choose a category</option>
-                    <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+                    <option v-for="c in selectableCategories" :key="c.id" :value="c.id">{{ c.name }}</option>
                 </select>
             </label>
 
@@ -349,6 +471,56 @@ async function submit() {
 
     .error {
         color: #b00020;
+    }
+
+    .panel {
+        padding: 1rem;
+        margin-bottom: 1.5rem;
+        background: #f5f5f5;
+        border-radius: 8px;
+    }
+
+        .panel h2 {
+            margin: 0 0 0.75rem;
+            font-size: 1.1rem;
+        }
+
+    .inline-form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-bottom: 0.5rem;
+    }
+
+        .inline-form input {
+            padding: 0.5rem;
+            font-size: 1rem;
+            border: 1px solid #bbb;
+            border-radius: 6px;
+        }
+
+    .category-list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+    }
+
+        .category-list li {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.4rem 0;
+            border-bottom: 1px solid #ddd;
+        }
+
+            .category-list li.archived .cat-name {
+                opacity: 0.55;
+            }
+
+    .cat-name {
+        font-weight: 600;
+        min-width: 140px;
     }
 
     .form {

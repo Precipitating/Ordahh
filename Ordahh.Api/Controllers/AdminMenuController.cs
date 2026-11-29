@@ -41,6 +41,9 @@ public class AdminMenuController : ControllerBase
         if (category == null)
             return BadRequest("That category does not exist.");
 
+        if (category.IsArchived)
+            return BadRequest("That category is archived. Restore it first.");
+
         var duplicate = await _db.MenuItems.AnyAsync(m =>
             m.CategoryId == request.CategoryId &&
             !m.IsArchived &&
@@ -83,6 +86,9 @@ public class AdminMenuController : ControllerBase
         var category = await _db.Categories.FindAsync(request.CategoryId);
         if (category == null)
             return BadRequest("That category does not exist.");
+
+        if (category.IsArchived && category.Id != item.CategoryId)
+            return BadRequest("That category is archived. Restore it first.");
 
         var duplicate = await _db.MenuItems.AnyAsync(m =>
             m.Id != id &&

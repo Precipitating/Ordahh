@@ -23,6 +23,9 @@ namespace Ordahh.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -35,16 +38,19 @@ namespace Ordahh.Api.Migrations
                         new
                         {
                             Id = 1,
+                            IsArchived = false,
                             Name = "Burgers"
                         },
                         new
                         {
                             Id = 2,
+                            IsArchived = false,
                             Name = "Sides"
                         },
                         new
                         {
                             Id = 3,
+                            IsArchived = false,
                             Name = "Drinks"
                         });
                 });

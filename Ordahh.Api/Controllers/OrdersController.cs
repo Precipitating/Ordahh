@@ -177,6 +177,7 @@ public class OrdersController : ControllerBase
         // 2. Load the requested menu items in ONE query
         var ids = lines.Select(l => l.MenuItemId).ToList();
         var menuItems = await _db.MenuItems
+            .Include(m => m.Category)
             .Where(mi => ids.Contains(mi.Id))
             .ToListAsync();
 
@@ -190,6 +191,15 @@ public class OrdersController : ControllerBase
             .Where(m => m.IsArchived)
             .Select(m => m.Name)
             .ToList();
+
+        // 3.1b Reject items whose whole category has been archived
+        var hiddenCategory = menuItems
+            .Where(m => m.Category!.IsArchived)
+            .Select(m => m.Name)
+            .ToList();
+
+        if (hiddenCategory.Count > 0)
+            return BadRequest($"These items are no longer on the menu: {string.Join(", ", hiddenCategory)}");
 
         if (archived.Count > 0)
             return BadRequest($"These items are no longer on the menu: {string.Join(", ", archived)}");
