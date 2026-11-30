@@ -16,6 +16,9 @@ const orderError = ref('')
 const search = ref('')
 const selectedCategory = ref(null)
 const confirmation = ref(null)
+// one key per checkout attempt, reused if the same cart is retried after a lost response
+let attemptKey = null
+watch(() => cart.items, () => { attemptKey = null }, { deep: true })
 
 async function loadMenu() {
     try {
@@ -110,12 +113,19 @@ async function placeOrder()
     orderError.value = ''
     confirmation.value = null
 
+
     try {
+        attemptKey ??= crypto.randomUUID()
         const response = await fetch(`${API_URL}/api/orders`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attemptKey },
             body: JSON.stringify(reshapeList(cart.items)),
         })
+
+        if (response.status === 429) {
+            orderError.value = 'Too many orders from this device. Please wait a minute and try again.'
+            return
+        }
 
         if (!response.ok) {
             orderError.value = await readError(response, 'The order was rejected.')
@@ -124,6 +134,7 @@ async function placeOrder()
 
         confirmation.value = await response.json()
         recent.add(confirmation.value)
+        attemptKey = null
         cart.clear()
     } catch (e) {
         orderError.value = 'Could not reach the server.'

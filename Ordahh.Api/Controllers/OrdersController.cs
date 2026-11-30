@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Ordahh.Api.Data;
@@ -62,6 +63,12 @@ public class OrdersController : ControllerBase
             UnitPrice = oi.UnitPrice
         }).ToList()
     };
+
+    private Task<Order?> FindByKeyAsync(string key) =>
+    _db.Orders
+        .AsNoTracking()
+        .Include(o => o.Items).ThenInclude(oi => oi.MenuItem)
+        .FirstOrDefaultAsync(o => o.IdempotencyKey == key);
     private static TrackingResponse ToTracking(Order o) => new TrackingResponse
     {
         Status = o.Status,
@@ -163,16 +170,31 @@ public class OrdersController : ControllerBase
     }
 
 
+    [EnableRateLimiting("orders")]
     [HttpPost]
     public async Task<IActionResult> CreateOrder(CreateOrderRequest request)
     {
+        // 0. Idempotency: a retry of the same checkout must not create a second order
+        string? idempotencyKey = null;
+        var rawKey = Request.Headers["Idempotency-Key"].ToString().Trim();
+        if (rawKey.Length > 0)
+        {
+            if (!Guid.TryParse(rawKey, out var parsedKey))
+                return BadRequest("Idempotency-Key must be a GUID.");
+
+            idempotencyKey = parsedKey.ToString();   // normalized, so upper and lower case match
+
+            var previous = await FindByKeyAsync(idempotencyKey);
+            if (previous != null)
+                return Ok(ToResponse(previous));
+        }
+
         // 1. Merge duplicate lines: one entry per menu item, quantities added
         var lines = request.Items
             .GroupBy(i => i.MenuItemId)
             .Select(g => new { MenuItemId = g.Key, Quantity = g.Sum(i => i.Quantity) })
             .ToList();
 
-        // The DTO only capped each original line, so re-check the merged quantity
         if (lines.Any(l => l.Quantity > 10))
             return BadRequest("You can order at most 10 of any one item.");
 
@@ -183,36 +205,23 @@ public class OrdersController : ControllerBase
             .Where(mi => ids.Contains(mi.Id))
             .ToListAsync();
 
-        // 3. Reject ids that don't exist
+        // 3. Validate
         var missing = ids.Except(menuItems.Select(m => m.Id)).ToList();
         if (missing.Count > 0)
             return BadRequest($"Menu items not found: {string.Join(", ", missing)}");
 
-        // 3.1 Reject items that are archived
         var archived = menuItems
-            .Where(m => m.IsArchived)
+            .Where(m => m.IsArchived || (m.Category?.IsArchived ?? false))   // drop the category part if you skipped category archiving
             .Select(m => m.Name)
             .ToList();
-
-        // 3.1b Reject items whose whole category has been archived
-        var hiddenCategory = menuItems
-            .Where(m => m.Category!.IsArchived)
-            .Select(m => m.Name)
-            .ToList();
-
-        if (hiddenCategory.Count > 0)
-            return BadRequest($"These items are no longer on the menu: {string.Join(", ", hiddenCategory)}");
-
         if (archived.Count > 0)
             return BadRequest($"These items are no longer on the menu: {string.Join(", ", archived)}");
 
-        // 3.2 Reject items that are unavailable
         var unavailable = menuItems.Where(m => !m.IsAvailable).Select(m => m.Name).ToList();
         if (unavailable.Count > 0)
             return BadRequest($"Currently unavailable: {string.Join(", ", unavailable)}");
 
-        // 3.3 Reject lines that ask for more than is left in stock
-        //     (a friendly message; the atomic update below is the real guard)
+        // a friendly message; the atomic update below is the real guard
         var shortLines = lines
             .Select(l => new { Item = menuItems.First(m => m.Id == l.MenuItemId), l.Quantity })
             .Where(x => x.Item.Stock != null && x.Item.Stock < x.Quantity)
@@ -220,7 +229,6 @@ public class OrdersController : ControllerBase
                 ? $"{x.Item.Name} is sold out"
                 : $"{x.Item.Name} (only {x.Item.Stock} left)")
             .ToList();
-
         if (shortLines.Count > 0)
             return BadRequest($"Not enough stock: {string.Join("; ", shortLines)}");
 
@@ -228,7 +236,8 @@ public class OrdersController : ControllerBase
         var order = new Order
         {
             CreatedAt = DateTime.UtcNow,
-            Status = OrderStatus.Received
+            Status = OrderStatus.Received,
+            IdempotencyKey = idempotencyKey
         };
 
         foreach (var line in lines)
@@ -244,30 +253,43 @@ public class OrdersController : ControllerBase
 
         order.Total = order.Items.Sum(oi => oi.UnitPrice * oi.Quantity);
 
-        // 5. Take the stock and save the order in ONE transaction.
-        //    All reads happen above; the first statement inside the transaction is a write.
+        // 5. Take the stock and save the order in ONE transaction
         await using var tx = await _db.Database.BeginTransactionAsync();
 
         foreach (var line in lines)
         {
             var item = menuItems.First(m => m.Id == line.MenuItemId);
-            if (item.Stock == null) continue;   // untracked items never run out
+            if (item.Stock == null) continue;
 
             var changed = await _db.MenuItems
                 .Where(m => m.Id == item.Id && m.Stock != null && m.Stock >= line.Quantity)
                 .ExecuteUpdateAsync(s => s.SetProperty(m => m.Stock, m => m.Stock - line.Quantity));
 
             if (changed == 0)
-            {
-                // someone else took the stock first; leaving without Commit rolls everything back
                 return Conflict($"Stock for {item.Name} changed while you were ordering. Please check your cart and try again.");
-            }
         }
 
-        _db.Orders.Add(order);
-        await _db.SaveChangesAsync();
-        await tx.CommitAsync();
-        await _menu.NotifyAsync();
+        try
+        {
+            _db.Orders.Add(order);
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+        }
+        catch (DbUpdateException) when (idempotencyKey != null)
+        {
+            // two requests with the same key raced, and the unique index let only one win;
+            // undo this one's stock changes and hand back the winner's order
+            await tx.RollbackAsync();
+            _db.ChangeTracker.Clear();
+
+            var winner = await FindByKeyAsync(idempotencyKey);
+            if (winner != null)
+                return Ok(ToResponse(winner));
+
+            throw;
+        }
+
+        await _menu.NotifyAsync();   // stock changed
 
         // 6. Build the response
         var names = menuItems.ToDictionary(m => m.Id, m => m.Name);
@@ -287,7 +309,7 @@ public class OrdersController : ControllerBase
             }).ToList()
         };
 
-        // 7. Tell staff, only AFTER the commit. The order is saved, so a failed push must not become a 500.
+        // 7. Tell staff, only after the commit
         try
         {
             await _hub.Clients.All.SendAsync("OrderCreated", response);
@@ -299,19 +321,30 @@ public class OrdersController : ControllerBase
 
         return Ok(response);
     }
-    [HttpGet]
+
     [Authorize(Roles = "Staff")]
-    public async Task<IActionResult> GetOrders()
+    [HttpGet]
+    public async Task<IActionResult> GetOrders([FromQuery] int closedLimit = 30)
     {
-        var orders = await _db.Orders
-            .Include(o => o.Items)
-            .ThenInclude(oi => oi.MenuItem)
-            .OrderByDescending(o => o.CreatedAt)
+        closedLimit = Math.Clamp(closedLimit, 0, 200);
+
+        var active = await _db.Orders
+            .Include(o => o.Items).ThenInclude(oi => oi.MenuItem)
+            .Where(o => o.Status == OrderStatus.Received || o.Status == OrderStatus.Preparing)
             .ToListAsync();
 
-        var mapping = orders.Select(ToResponse).ToList();
+        var closed = await _db.Orders
+            .Include(o => o.Items).ThenInclude(oi => oi.MenuItem)
+            .Where(o => o.Status == OrderStatus.Completed || o.Status == OrderStatus.Cancelled)
+            .OrderByDescending(o => o.CreatedAt)
+            .Take(closedLimit)
+            .ToListAsync();
 
-        return Ok(mapping);
+        var response = active.Concat(closed)
+            .OrderByDescending(o => o.CreatedAt)
+            .Select(ToResponse)
+            .ToList();
 
+        return Ok(response);
     }
 }

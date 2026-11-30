@@ -150,5 +150,13 @@ public static class TestHelpers
         await db.SaveChangesAsync();
     }
 
+    public static async Task SetStockAsync(TestFactory factory, int menuItemId, int? stock)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDBContext>();
+        var item = await db.MenuItems.SingleAsync(m => m.Id == menuItemId);
+        item.Stock = stock;
+        await db.SaveChangesAsync();
+    }
 
 }

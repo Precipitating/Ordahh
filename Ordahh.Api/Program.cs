@@ -14,6 +14,7 @@ var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("Default")
     ?? "Data Source=menu.db";
 var loginLimit = builder.Configuration.GetValue<int>("RateLimit:LoginPermitLimit", 5);
+var orderLimit = builder.Configuration.GetValue<int>("RateLimit:OrderPermitLimit", 10);
 // ---- services ----
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
@@ -56,6 +57,16 @@ builder.Services.AddRateLimiter(options =>
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0
             }));
+
+    options.AddPolicy("orders", httpContext =>
+    RateLimitPartition.GetFixedWindowLimiter(
+        httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = orderLimit,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
 });
 
 

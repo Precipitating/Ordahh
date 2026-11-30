@@ -1,8 +1,9 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
-public sealed class TestFactory : WebApplicationFactory<Program>
+public class TestFactory : WebApplicationFactory<Program>
 {
+    protected virtual int OrderLimit => 1000;
     private readonly string _databasePath = Path.Combine(
         Path.GetTempPath(),
         $"ordahh-tests-{Guid.NewGuid():N}.db"
@@ -23,6 +24,7 @@ public sealed class TestFactory : WebApplicationFactory<Program>
         // Required by the database seeding process.
         builder.UseSetting("Seed:StaffUsername", "testadmin");
         builder.UseSetting("Seed:StaffPassword", "TestPassword123!");
+        builder.UseSetting("RateLimit:OrderPermitLimit", OrderLimit.ToString());
 
         // Give this factory its own SQLite database.
         builder.UseSetting(

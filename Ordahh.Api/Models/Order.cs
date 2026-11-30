@@ -6,6 +6,8 @@ public class Order
     public Guid TrackingCode { get; set; } = Guid.NewGuid();
     public List<OrderItem> Items { get; set; } = new();
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public string? IdempotencyKey { get; set; }
     public OrderStatus Status { get; set; } = OrderStatus.Received;
     public decimal Total { get; set; }
 

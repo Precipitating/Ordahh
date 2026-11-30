@@ -13,6 +13,7 @@ public class AppDBContext : DbContext
             new Category { Id = 3, Name = "Drinks" }
         );
 
+        
         modelBuilder.Entity<MenuItem>().HasData(
             new MenuItem { Id = 1, Name = "Classic Burger", Description = "Beef patty, lettuce, tomato", Price = 8.99m, CategoryId = 1 },
             new MenuItem { Id = 2, Name = "Cheeseburger", Description = "Classic with cheddar", Price = 9.99m, CategoryId = 1 },
@@ -23,9 +24,10 @@ public class AppDBContext : DbContext
         );
 
 
-        // Ensure that the Username field in the User entity is unique
+        // Unique constraints
         modelBuilder.Entity<User>().HasIndex(u => u.Username).IsUnique();
         modelBuilder.Entity<Order>().HasIndex(o => o.TrackingCode).IsUnique();
+        modelBuilder.Entity<Order>().HasIndex(o => o.IdempotencyKey).IsUnique();
 
         modelBuilder.Entity<OrderItem>()
             .HasOne(oi => oi.MenuItem)
