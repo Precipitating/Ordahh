@@ -7,6 +7,7 @@ public class OrderResponse
 
     public int Id { get; set; }
     public Guid TrackingCode { get; set; }
+    public string? PaymentUrl { get; set; }
     public DateTime CreatedAt { get; set; }
     public decimal Total { get; set; }
 

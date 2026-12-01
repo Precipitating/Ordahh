@@ -15,6 +15,7 @@ const submitting = ref(false)
 const orderError = ref('')
 const search = ref('')
 const selectedCategory = ref(null)
+const payOnline = ref(false)
 const confirmation = ref(null)
 // one key per checkout attempt, reused if the same cart is retried after a lost response
 let attemptKey = null
@@ -113,31 +114,42 @@ async function placeOrder()
     orderError.value = ''
     confirmation.value = null
 
-
+    const paymentWindow = window.open('about:blank', '_blank')
     try {
         attemptKey ??= crypto.randomUUID()
         const response = await fetch(`${API_URL}/api/orders`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attemptKey },
-            body: JSON.stringify(reshapeList(cart.items)),
+            body: JSON.stringify({ ...reshapeList(cart.items), payOnline: true }),
         })
 
         if (response.status === 429) {
             orderError.value = 'Too many orders from this device. Please wait a minute and try again.'
+            paymentWindow?.close()
             return
         }
 
         if (!response.ok) {
             orderError.value = await readError(response, 'The order was rejected.')
+            paymentWindow?.close()
             return
         }
 
         confirmation.value = await response.json()
         recent.add(confirmation.value)
-        attemptKey = null
         cart.clear()
+        attemptKey = null
+
+        // an online-payment order carries a Stripe URL: send the customer there to pay
+        if (confirmation.value.paymentUrl) {
+            if (paymentWindow) {
+                paymentWindow.location.href = confirmation.value.paymentUrl
+            }
+            return
+        }
     } catch (e) {
         orderError.value = 'Could not reach the server.'
+        paymentWindow?.close()
         console.error(e)
     } finally {
         submitting.value = false

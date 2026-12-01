@@ -13,11 +13,17 @@ public class Order
 
     public DateTime? CompletedAt { get; set; }
 
+    public string? PaymentRef { get; set; }          // the Stripe Checkout session id
+    public string? PaymentUrl { get; set; }          // lets the customer resume paying
+    public DateTime? PaymentExpiresAt { get; set; }
+    public DateTime? PaidAt { get; set; }
+
 }
 public enum OrderStatus
 {
     Received,
     Preparing,
     Completed,
-    Cancelled
+    Cancelled,
+    PendingPayment
 }

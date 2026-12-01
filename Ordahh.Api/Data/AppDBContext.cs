@@ -28,6 +28,7 @@ public class AppDBContext : DbContext
         modelBuilder.Entity<User>().HasIndex(u => u.Username).IsUnique();
         modelBuilder.Entity<Order>().HasIndex(o => o.TrackingCode).IsUnique();
         modelBuilder.Entity<Order>().HasIndex(o => o.IdempotencyKey).IsUnique();
+        modelBuilder.Entity<Order>().HasIndex(o => o.PaymentRef).IsUnique();
 
         modelBuilder.Entity<OrderItem>()
             .HasOne(oi => oi.MenuItem)

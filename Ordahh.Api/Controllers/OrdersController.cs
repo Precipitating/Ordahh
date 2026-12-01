@@ -21,13 +21,18 @@ public class OrdersController : ControllerBase
     private readonly IHubContext<TrackingHub> _trackingHub;
     private readonly ILogger<OrdersController> _logger;
     private readonly MenuNotifier _menu;
+    private readonly IPaymentGateway _payments;
+
+    private readonly IConfiguration _config;
 
     public OrdersController(
         AppDBContext db,
         IHubContext<OrdersHub> hub,
         IHubContext<TrackingHub> trackingHub,
         ILogger<OrdersController> logger,
-        MenuNotifier menu
+        MenuNotifier menu,
+        IPaymentGateway payments,
+        IConfiguration config
         )
 
 
@@ -37,6 +42,8 @@ public class OrdersController : ControllerBase
         _trackingHub = trackingHub;
         _logger = logger;
         _menu = menu;
+        _payments = payments;
+        _config = config;
     }
 
     private static readonly Dictionary<OrderStatus, OrderStatus[]> AllowedMoves = new()
@@ -45,6 +52,7 @@ public class OrdersController : ControllerBase
         [OrderStatus.Preparing] = new[] { OrderStatus.Completed },
         [OrderStatus.Completed] = Array.Empty<OrderStatus>(),
         [OrderStatus.Cancelled] = Array.Empty<OrderStatus>(),
+        [OrderStatus.PendingPayment] = Array.Empty<OrderStatus>()
     };
 
 
@@ -54,6 +62,7 @@ public class OrdersController : ControllerBase
         CreatedAt = DateTime.SpecifyKind(o.CreatedAt, DateTimeKind.Utc),
         Status = o.Status,
         Total = o.Total,
+        PaymentUrl = o.Status == OrderStatus.PendingPayment ? o.PaymentUrl : null,
         TrackingCode = o.TrackingCode,
         Items = o.Items.Select(oi => new OrderItemResponse
         {
@@ -69,11 +78,20 @@ public class OrdersController : ControllerBase
         .AsNoTracking()
         .Include(o => o.Items).ThenInclude(oi => oi.MenuItem)
         .FirstOrDefaultAsync(o => o.IdempotencyKey == key);
+
+    private async Task AbandonAsync(PaymentSession? payment)
+    {
+        if (payment == null) return;
+        try { await _payments.ExpireAsync(payment.SessionId); }
+        catch (Exception e) { _logger.LogWarning(e, "Could not expire checkout session {SessionId}", payment.SessionId); }
+    }
     private static TrackingResponse ToTracking(Order o) => new TrackingResponse
     {
         Status = o.Status,
         CreatedAt = DateTime.SpecifyKind(o.CreatedAt, DateTimeKind.Utc),
         Total = o.Total,
+        PaymentUrl = o.Status == OrderStatus.PendingPayment ? o.PaymentUrl : null,
+        PaymentExpiresAt = o.Status == OrderStatus.PendingPayment ? DateTime.SpecifyKind(o.PaymentExpiresAt!.Value, DateTimeKind.Utc) : null,
         Items = o.Items.Select(oi => new OrderItemResponse
         {
             Name = oi.MenuItem?.Name ?? "Unknown",
@@ -253,7 +271,42 @@ public class OrdersController : ControllerBase
 
         order.Total = order.Items.Sum(oi => oi.UnitPrice * oi.Quantity);
 
-        // 5. Take the stock and save the order in ONE transaction
+        var names = menuItems.ToDictionary(m => m.Id, m => m.Name);
+
+        // 4b. Online payment: create the Stripe session BEFORE touching stock,
+        //     so a Stripe failure leaves nothing to undo
+        PaymentSession? payment = null;
+        if (request.PayOnline)
+        {
+            order.Status = OrderStatus.PendingPayment;
+            order.PaymentExpiresAt = DateTime.UtcNow.AddMinutes(31);   // Stripe wants at least 30 minutes ahead
+
+            var baseUrl = (_config["Frontend:BaseUrl"] ?? "http://localhost:5173").TrimEnd('/');
+            var trackUrl = $"{baseUrl}/track/{order.TrackingCode}";
+            var paymentLines = order.Items
+                .Select(oi => new PaymentLine(
+                    names[oi.MenuItemId],
+                    (long)Math.Round(oi.UnitPrice * 100m, MidpointRounding.AwayFromZero),
+                    oi.Quantity))
+                .ToList();
+
+            try
+            {
+                payment = await _payments.CreateCheckoutAsync(
+                    order.TrackingCode, paymentLines, trackUrl, trackUrl, order.PaymentExpiresAt.Value);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Could not create a checkout session");
+                return StatusCode(StatusCodes.Status502BadGateway,
+                    "Online payment is unavailable right now.");
+            }
+
+            order.PaymentRef = payment.SessionId;
+            order.PaymentUrl = payment.Url;
+        }
+
+        // 5. Take the stock and save the order in ONE transaction (reads all happen above)
         await using var tx = await _db.Database.BeginTransactionAsync();
 
         foreach (var line in lines)
@@ -266,7 +319,10 @@ public class OrdersController : ControllerBase
                 .ExecuteUpdateAsync(s => s.SetProperty(m => m.Stock, m => m.Stock - line.Quantity));
 
             if (changed == 0)
+            {
+                await AbandonAsync(payment);   // the session is unpaid, so close it
                 return Conflict($"Stock for {item.Name} changed while you were ordering. Please check your cart and try again.");
+            }
         }
 
         try
@@ -277,10 +333,9 @@ public class OrdersController : ControllerBase
         }
         catch (DbUpdateException) when (idempotencyKey != null)
         {
-            // two requests with the same key raced, and the unique index let only one win;
-            // undo this one's stock changes and hand back the winner's order
             await tx.RollbackAsync();
             _db.ChangeTracker.Clear();
+            await AbandonAsync(payment);
 
             var winner = await FindByKeyAsync(idempotencyKey);
             if (winner != null)
@@ -289,10 +344,8 @@ public class OrdersController : ControllerBase
             throw;
         }
 
-        await _menu.NotifyAsync();   // stock changed
+        await _menu.NotifyAsync();   // stock changed (remove if you skipped live menu refresh)
 
-        // 6. Build the response
-        var names = menuItems.ToDictionary(m => m.Id, m => m.Name);
         var response = new OrderResponse
         {
             Id = order.Id,
@@ -300,6 +353,7 @@ public class OrdersController : ControllerBase
             Status = order.Status,
             Total = order.Total,
             TrackingCode = order.TrackingCode,
+            PaymentUrl = order.PaymentUrl,  
             Items = order.Items.Select(oi => new OrderItemResponse
             {
                 Name = names[oi.MenuItemId],
@@ -309,14 +363,17 @@ public class OrdersController : ControllerBase
             }).ToList()
         };
 
-        // 7. Tell staff, only after the commit
-        try
+        // staff only hear about an order once it's real; an unpaid one waits for its webhook
+        if (order.Status == OrderStatus.Received)
         {
-            await _hub.Clients.All.SendAsync("OrderCreated", response);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Push failed for order {OrderId}", order.Id);
+            try
+            {
+                await _hub.Clients.All.SendAsync("OrderCreated", response);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Push failed for order {OrderId}", order.Id);
+            }
         }
 
         return Ok(response);

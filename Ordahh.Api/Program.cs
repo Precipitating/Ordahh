@@ -113,6 +113,7 @@ builder.Services
     });
 
 builder.Services.AddSingleton<MenuNotifier>();
+builder.Services.AddSingleton<IPaymentGateway, StripePaymentGateway>();
 
 builder.Services.AddAuthorization();
 
