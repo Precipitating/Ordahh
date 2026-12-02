@@ -1,8 +1,13 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Ordahh.Api.Services;
 public class TestFactory : WebApplicationFactory<Program>
 {
+    public FakePaymentGateway Gateway { get; } = new();
+
     protected virtual int OrderLimit => 1000;
     private readonly string _databasePath = Path.Combine(
         Path.GetTempPath(),
@@ -18,6 +23,7 @@ public class TestFactory : WebApplicationFactory<Program>
         builder.UseSetting("Jwt:Key",
             "test-only-secret-key-that-is-at-least-32-characters-long");
 
+        builder.UseSetting("Stripe:WebhookSecret", "whsec_test_secret_for_tests");
         builder.UseSetting("Jwt:Issuer", "Ordahh.Tests");
         builder.UseSetting("Jwt:Audience", "Ordahh.Tests");
         builder.UseSetting("RateLimit:LoginPermitLimit", "1000");
@@ -31,6 +37,12 @@ public class TestFactory : WebApplicationFactory<Program>
             "ConnectionStrings:Default",
             $"Data Source={_databasePath}"
         );
+
+        builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<IPaymentGateway>();
+            services.AddSingleton<IPaymentGateway>(Gateway);
+        });
     }
 
     protected override void Dispose(bool disposing)

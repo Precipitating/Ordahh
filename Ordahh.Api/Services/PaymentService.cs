@@ -1,0 +1,118 @@
+﻿using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using Ordahh.Api.Data;
+using Ordahh.Api.Hubs;
+using Ordahh.Api.Models;
+
+namespace Ordahh.Api.Services;
+
+public class PaymentService
+{
+    private readonly AppDBContext _db;
+    private readonly IHubContext<OrdersHub> _staffHub;
+    private readonly IHubContext<TrackingHub> _trackingHub;
+    private readonly MenuNotifier _menu;
+    private readonly ILogger<PaymentService> _logger;
+
+    public PaymentService(
+        AppDBContext db,
+        IHubContext<OrdersHub> staffHub,
+        IHubContext<TrackingHub> trackingHub,
+        MenuNotifier menu,
+        ILogger<PaymentService> logger)
+    {
+        _db = db;
+        _staffHub = staffHub;
+        _trackingHub = trackingHub;
+        _menu = menu;
+        _logger = logger;
+    }
+
+    private Task<Order?> LoadAsync(string sessionId) =>
+        _db.Orders
+            .AsNoTracking()
+            .Include(o => o.Items).ThenInclude(oi => oi.MenuItem)
+            .FirstOrDefaultAsync(o => o.PaymentRef == sessionId);
+
+    // Stripe says the payment succeeded. Returns true only for the delivery that actually made the change.
+    public async Task<bool> ConfirmPaidAsync(string sessionId)
+    {
+        var now = DateTime.UtcNow;
+
+        // the claim: only one delivery can change PendingPayment -> Received
+        var claimed = await _db.Orders
+            .Where(o => o.PaymentRef == sessionId && o.Status == OrderStatus.PendingPayment)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(o => o.Status, OrderStatus.Received)
+                .SetProperty(o => o.PaidAt, now));
+
+        if (claimed == 0)
+        {
+            var existing = await _db.Orders.AsNoTracking().FirstOrDefaultAsync(o => o.PaymentRef == sessionId);
+            if (existing == null)
+                _logger.LogWarning("Payment confirmation for unknown session {SessionId}", sessionId);
+            else if (existing.Status == OrderStatus.Cancelled)
+                _logger.LogError("Order {OrderId} was paid but is already cancelled and needs a refund", existing.Id);
+            return false;   // a duplicate delivery, or nothing to do
+        }
+
+        // it's a real order now: tell staff, and the customer's tracking page
+        var order = await LoadAsync(sessionId);
+        try
+        {
+            await _staffHub.Clients.All.SendAsync("OrderCreated", OrderMapping.ToResponse(order!));
+            await _trackingHub.Clients
+                .Group(TrackingHub.GroupName(order!.TrackingCode))
+                .SendAsync("OrderStatusChanged", OrderMapping.ToTracking(order));
+        }
+        catch (Exception e)
+        {
+            _logger.LogError(e, "Push failed for paid order {OrderId}", order!.Id);
+        }
+
+        return true;
+    }
+
+    // the session expired unpaid: cancel the order and give its stock back
+    public async Task<bool> CancelUnpaidAsync(string sessionId)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync();
+
+        // the claim comes first: a write first inside the transaction, and only one delivery wins
+        var claimed = await _db.Orders
+            .Where(o => o.PaymentRef == sessionId && o.Status == OrderStatus.PendingPayment)
+            .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, OrderStatus.Cancelled));
+
+        if (claimed == 0)
+            return false;   // leaving without Commit rolls back
+
+        var lines = await _db.OrderItems
+            .Where(oi => oi.Order!.PaymentRef == sessionId)
+            .Select(oi => new { oi.MenuItemId, oi.Quantity })
+            .ToListAsync();
+
+        foreach (var line in lines)
+        {
+            await _db.MenuItems
+                .Where(m => m.Id == line.MenuItemId && m.Stock != null)
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.Stock, m => m.Stock + line.Quantity));
+        }
+
+        await tx.CommitAsync();
+
+        var order = await LoadAsync(sessionId);
+        try
+        {
+            await _trackingHub.Clients
+                .Group(TrackingHub.GroupName(order!.TrackingCode))
+                .SendAsync("OrderStatusChanged", OrderMapping.ToTracking(order));
+        }
+        catch (Exception e)
+        {
+            _logger.LogError(e, "Push failed for expired order {OrderId}", order!.Id);
+        }
+
+        await _menu.NotifyAsync();   // the stock came back
+        return true;
+    }
+}

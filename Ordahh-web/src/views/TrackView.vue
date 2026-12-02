@@ -11,18 +11,20 @@ const order = ref(null)
 const loading = ref(true)
 const error = ref('')
 
-const statusLabels = {
-      Received: "We've got your order",
-      Preparing: 'Being prepared',
-      Completed: 'Ready!',
-      Cancelled: 'This order was cancelled',
-}
 
 const steps = [
       { status: 'Received', label: 'Received' },
       { status: 'Preparing', label: 'Preparing' },
       { status: 'Completed', label: 'Ready' },
-]
+];
+
+const statusLabels = {
+    PendingPayment: 'Waiting for payment',
+    Received: "We've got your order",
+    Preparing: 'Being prepared',
+    Completed: 'Ready!',
+    Cancelled: 'This order was cancelled',
+}
 
 const currentStep = computed(() =>
       steps.findIndex(s => s.status === order.value?.status)
@@ -95,13 +97,21 @@ onUnmounted(() => {
         <section v-else-if="order" class="order" :class="`status-${order.status}`">
             <p class="status-text">{{ statusLabels[order.status] ?? order.status }}</p>
 
-            <ol v-if="order.status !== 'Cancelled'" class="steps">
+            <ol v-if="order.status !== 'Cancelled' && order.status !== 'PendingPayment'" class="steps">
                 <li v-for="(step, index) in steps"
                     :key="step.status"
                     :class="{ done: index <= currentStep, current: index === currentStep }">
                     {{ step.label }}
                 </li>
             </ol>
+
+            <div v-if="order.status === 'PendingPayment'" class="payment-box">
+                <p>Waiting for payment. If you've just paid, this updates in a moment.</p>
+                <p v-if="order.paymentExpiresAt" class="muted">
+                    Pay before {{ new Date(order.paymentExpiresAt).toLocaleTimeString() }}, or the order is released.
+                </p>
+                <a v-if="order.paymentUrl" :href="order.paymentUrl" class="pay-link">Pay now</a>
+            </div>
 
             <p class="placed">Placed {{ new Date(order.createdAt).toLocaleString() }}</p>
 
@@ -148,6 +158,27 @@ onUnmounted(() => {
 
     .status-Cancelled {
         border-left-color: #9e9e9e;
+    }
+
+    .status-PendingPayment {
+        border-left-color: #f9a825;
+    }
+
+    .payment-box {
+        padding: 0.75rem 1rem;
+        margin-bottom: 1rem;
+        background: #fff8e1;
+        border-radius: 8px;
+    }
+
+    .pay-link {
+        display: inline-block;
+        padding: 0.6rem 1.2rem;
+        background: #1565c0;
+        color: #fff;
+        border-radius: 8px;
+        text-decoration: none;
+        font-weight: 600;
     }
 
     .status-text {

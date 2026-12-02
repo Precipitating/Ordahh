@@ -112,6 +112,7 @@ builder.Services
         };
     });
 
+builder.Services.AddScoped<PaymentService>();
 builder.Services.AddSingleton<MenuNotifier>();
 builder.Services.AddSingleton<IPaymentGateway, StripePaymentGateway>();
 

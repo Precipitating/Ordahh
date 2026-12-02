@@ -25,6 +25,7 @@ public class OrdersController : ControllerBase
 
     private readonly IConfiguration _config;
 
+
     public OrdersController(
         AppDBContext db,
         IHubContext<OrdersHub> hub,
@@ -55,23 +56,8 @@ public class OrdersController : ControllerBase
         [OrderStatus.PendingPayment] = Array.Empty<OrderStatus>()
     };
 
-
-    private static OrderResponse ToResponse(Order o) => new OrderResponse
-    {
-        Id = o.Id,
-        CreatedAt = DateTime.SpecifyKind(o.CreatedAt, DateTimeKind.Utc),
-        Status = o.Status,
-        Total = o.Total,
-        PaymentUrl = o.Status == OrderStatus.PendingPayment ? o.PaymentUrl : null,
-        TrackingCode = o.TrackingCode,
-        Items = o.Items.Select(oi => new OrderItemResponse
-        {
-            Name = oi.MenuItem?.Name ?? "Unknown",
-            MenuItemId = oi.MenuItemId,
-            Quantity = oi.Quantity,
-            UnitPrice = oi.UnitPrice
-        }).ToList()
-    };
+    private static OrderResponse ToResponse(Order o) => OrderMapping.ToResponse(o);
+    private static TrackingResponse ToTracking(Order o) => OrderMapping.ToTracking(o);
 
     private Task<Order?> FindByKeyAsync(string key) =>
     _db.Orders
@@ -85,21 +71,7 @@ public class OrdersController : ControllerBase
         try { await _payments.ExpireAsync(payment.SessionId); }
         catch (Exception e) { _logger.LogWarning(e, "Could not expire checkout session {SessionId}", payment.SessionId); }
     }
-    private static TrackingResponse ToTracking(Order o) => new TrackingResponse
-    {
-        Status = o.Status,
-        CreatedAt = DateTime.SpecifyKind(o.CreatedAt, DateTimeKind.Utc),
-        Total = o.Total,
-        PaymentUrl = o.Status == OrderStatus.PendingPayment ? o.PaymentUrl : null,
-        PaymentExpiresAt = o.Status == OrderStatus.PendingPayment ? DateTime.SpecifyKind(o.PaymentExpiresAt!.Value, DateTimeKind.Utc) : null,
-        Items = o.Items.Select(oi => new OrderItemResponse
-        {
-            Name = oi.MenuItem?.Name ?? "Unknown",
-            MenuItemId = oi.MenuItemId,
-            Quantity = oi.Quantity,
-            UnitPrice = oi.UnitPrice
-        }).ToList()
-    };
+ 
 
     [Authorize(Roles = "Staff")]
     [HttpPatch("{id}/status")]
@@ -344,7 +316,7 @@ public class OrdersController : ControllerBase
             throw;
         }
 
-        await _menu.NotifyAsync();   // stock changed (remove if you skipped live menu refresh)
+        await _menu.NotifyAsync();   // stock changed
 
         var response = new OrderResponse
         {
