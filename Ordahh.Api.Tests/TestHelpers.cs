@@ -107,7 +107,14 @@ public static class TestHelpers
 
     public static Task<HttpResponseMessage> PostOrderAsync(HttpClient client, params (int menuItemId, int quantity)[] lines)
     {
-        var body = new { items = lines.Select(l => new { menuItemId = l.menuItemId, quantity = l.quantity }).ToArray() };
+        var body = new
+        {
+            items = lines.Select(l => new { menuItemId = l.menuItemId, quantity = l.quantity }).ToArray(),
+            orderType = "DineIn",
+            tableLabel = "T1"
+        };
+
+
         return client.PostAsJsonAsync("/api/orders", body);
     }
 

@@ -227,7 +227,14 @@ public class OrdersController : ControllerBase
         {
             CreatedAt = DateTime.UtcNow,
             Status = OrderStatus.Received,
-            IdempotencyKey = idempotencyKey
+            IdempotencyKey = idempotencyKey,
+            OrderType = request.OrderType!.Value,
+            TableLabel = request.OrderType == OrderType.DineIn
+                ? request.TableLabel!.Trim().ToUpperInvariant()
+                : null,
+                    CustomerName = string.IsNullOrWhiteSpace(request.CustomerName)
+                ? null
+                : request.CustomerName.Trim()
         };
 
         foreach (var line in lines)
@@ -248,7 +255,8 @@ public class OrdersController : ControllerBase
         // 4b. Online payment: create the Stripe session BEFORE touching stock,
         //     so a Stripe failure leaves nothing to undo
         PaymentSession? payment = null;
-        if (request.PayOnline)
+        var payOnline = _config.GetValue("Payments:RequireOnline", true) || request.PayOnline;
+        if (payOnline)
         {
             order.Status = OrderStatus.PendingPayment;
             order.PaymentExpiresAt = DateTime.UtcNow.AddMinutes(31);   // Stripe wants at least 30 minutes ahead
@@ -332,7 +340,10 @@ public class OrdersController : ControllerBase
                 MenuItemId = oi.MenuItemId,
                 Quantity = oi.Quantity,
                 UnitPrice = oi.UnitPrice
-            }).ToList()
+            }).ToList(),
+            OrderType = order.OrderType,
+            TableLabel = order.TableLabel,
+            CustomerName = order.CustomerName,
         };
 
         // staff only hear about an order once it's real; an unpaid one waits for its webhook

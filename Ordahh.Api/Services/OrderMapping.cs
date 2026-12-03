@@ -13,7 +13,10 @@ public static class OrderMapping
         Total = o.Total,
         TrackingCode = o.TrackingCode,
         PaymentUrl = o.Status == OrderStatus.PendingPayment ? o.PaymentUrl : null,
-        Items = o.Items.Select(ToLine).ToList()
+        Items = o.Items.Select(ToLine).ToList(),
+        OrderType = o.OrderType,
+        TableLabel = o.TableLabel,
+        CustomerName = o.CustomerName,
     };
 
     public static TrackingResponse ToTracking(Order o) => new TrackingResponse
@@ -25,7 +28,9 @@ public static class OrderMapping
         PaymentExpiresAt = o.Status == OrderStatus.PendingPayment && o.PaymentExpiresAt != null
             ? DateTime.SpecifyKind(o.PaymentExpiresAt.Value, DateTimeKind.Utc)
             : null,
-        Items = o.Items.Select(ToLine).ToList()
+        Items = o.Items.Select(ToLine).ToList(),
+        OrderType = o.OrderType,
+        TableLabel = o.TableLabel
     };
 
     private static OrderItemResponse ToLine(OrderItem oi) => new OrderItemResponse

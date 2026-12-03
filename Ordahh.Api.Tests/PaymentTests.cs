@@ -33,7 +33,13 @@ public class PaymentTests : IClassFixture<TestFactory>
 
     private static Task<HttpResponseMessage> PostOrder(HttpClient client, bool payOnline, params (int id, int qty)[] lines)
     {
-        var body = new { items = lines.Select(l => new { menuItemId = l.id, quantity = l.qty }).ToArray(), payOnline };
+        var body = new
+        {
+            items = lines.Select(l => new { menuItemId = l.id, quantity = l.qty }).ToArray(),
+            orderType = "DineIn",
+            tableLabel = "T1",
+            payOnline
+        };
         return client.PostAsJsonAsync("/api/orders", body);
     }
 

@@ -194,6 +194,8 @@ async function changeStatus(order, newStatus) {
             </label>
         </div>
 
+
+
         <p v-if="statusError" class="error">{{ statusError }}</p>
 
         <p v-if="loading">Loading...</p>
@@ -214,9 +216,13 @@ async function changeStatus(order, newStatus) {
                          class="order"
                          :class="`status-${order.status}`">
                     <h3>
-                        Order #{{ order.id }}
+                        <span class="where" :class="order.orderType === 'DineIn' ? 'where-table' : 'where-takeaway'">
+                            {{ order.orderType === 'DineIn' ? `Table ${order.tableLabel}` : 'Takeaway' }}
+                        </span>
+                        <span class="order-no">#{{ order.id }}</span>
                         <span class="status">{{ order.status }}</span>
                     </h3>
+                    <p v-if="order.customerName" class="who">{{ order.customerName }}</p>
                     <p class="time">{{ timeAgo(order.createdAt) }}</p>
 
                     <ul>
@@ -315,7 +321,33 @@ async function changeStatus(order, newStatus) {
     ul {
         padding-left: 1.2rem;
     }
+    .where {
+        padding: 0.1rem 0.6rem;
+        border-radius: 999px;
+        font-size: 1rem;
+        font-weight: 700;
+    }
 
+    .where-table {
+        background: #e3f2fd;
+        color: #0d47a1;
+    }
+
+    .where-takeaway {
+        background: #fff3e0;
+        color: #e65100;
+    }
+
+    .order-no {
+        margin-left: 0.5rem;
+        color: #666;
+        font-size: 0.9rem;
+    }
+
+    .who {
+        margin: 0.25rem 0;
+        font-weight: 600;
+    }
     .error {
         color: #b00020;
     }

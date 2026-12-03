@@ -1,4 +1,9 @@
 namespace Ordahh.Api.Models;
+public enum OrderType
+{
+    Takeaway,
+    DineIn
+}
 
 public class Order
 {
@@ -17,6 +22,10 @@ public class Order
     public string? PaymentUrl { get; set; }          // lets the customer resume paying
     public DateTime? PaymentExpiresAt { get; set; }
     public DateTime? PaidAt { get; set; }
+
+    public OrderType OrderType { get; set; }     // Takeaway = 0, so existing orders stay valid
+    public string? TableLabel { get; set; }
+    public string? CustomerName { get; set; }
 
 }
 public enum OrderStatus

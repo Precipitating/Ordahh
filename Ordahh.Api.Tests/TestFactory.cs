@@ -9,6 +9,8 @@ public class TestFactory : WebApplicationFactory<Program>
     public FakePaymentGateway Gateway { get; } = new();
 
     protected virtual int OrderLimit => 1000;
+
+    protected virtual bool RequireOnline => false;
     private readonly string _databasePath = Path.Combine(
         Path.GetTempPath(),
         $"ordahh-tests-{Guid.NewGuid():N}.db"
@@ -31,7 +33,7 @@ public class TestFactory : WebApplicationFactory<Program>
         builder.UseSetting("Seed:StaffUsername", "testadmin");
         builder.UseSetting("Seed:StaffPassword", "TestPassword123!");
         builder.UseSetting("RateLimit:OrderPermitLimit", OrderLimit.ToString());
-
+        builder.UseSetting("Payments:RequireOnline", RequireOnline ? "true" : "false");
         // Give this factory its own SQLite database.
         builder.UseSetting(
             "ConnectionStrings:Default",

@@ -96,6 +96,7 @@ onUnmounted(() => {
 
         <section v-else-if="order" class="order" :class="`status-${order.status}`">
             <p class="status-text">{{ statusLabels[order.status] ?? order.status }}</p>
+            <p class="where">{{ order.orderType === 'DineIn' ? `Table ${order.tableLabel}` : 'Takeaway' }}</p>
 
             <ol v-if="order.status !== 'Cancelled' && order.status !== 'PendingPayment'" class="steps">
                 <li v-for="(step, index) in steps"
@@ -162,6 +163,12 @@ onUnmounted(() => {
 
     .status-PendingPayment {
         border-left-color: #f9a825;
+    }
+
+    .where {
+        margin: -0.5rem 0 1rem;
+        color: #666;
+        font-weight: 600;
     }
 
     .payment-box {

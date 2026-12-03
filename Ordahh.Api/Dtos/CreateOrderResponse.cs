@@ -11,6 +11,12 @@ public class OrderResponse
     public DateTime CreatedAt { get; set; }
     public decimal Total { get; set; }
 
+    public OrderType OrderType { get; set; }
+
+    public string? TableLabel { get; set; }
+
+    public string? CustomerName { get; set; } 
+
     public OrderStatus Status { get; set; }
 
 

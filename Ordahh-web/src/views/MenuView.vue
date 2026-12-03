@@ -5,6 +5,7 @@ import { useCartStore } from '../stores/cart'
 import MenuItem from '../components/MenuItem.vue'
 import { useRecentOrdersStore } from '../stores/recentOrders'
 import { API_URL, readError } from '../api'
+import { useRoute } from 'vue-router'
 const cart = useCartStore()
 
 const menu = ref([])
@@ -15,8 +16,13 @@ const submitting = ref(false)
 const orderError = ref('')
 const search = ref('')
 const selectedCategory = ref(null)
-const payOnline = ref(false)
 const confirmation = ref(null)
+const route = useRoute()
+const tableFromLink = typeof route.query.table === 'string' ? route.query.table.slice(0, 10) : ''
+const orderType = ref(tableFromLink ? 'DineIn' : null)
+const tableLabel = ref(tableFromLink)
+const customerName = ref('')
+
 // one key per checkout attempt, reused if the same cart is retried after a lost response
 let attemptKey = null
 watch(() => cart.items, () => { attemptKey = null }, { deep: true })
@@ -78,7 +84,6 @@ onUnmounted(() => {
 // Adjusting format for the POST request
 const reshapeList = (list) =>
 {
-    console.log({ items: list.map(item => ({ menuItemId: item.id, quantity: item.quantity })) })
     return{ items: list.map(item => ({menuItemId: item.id, quantity: item.quantity})) }
 }
 
@@ -106,32 +111,44 @@ const filteredMenu = computed(() => {
 
 
 
-async function placeOrder()
-{
+async function placeOrder() {
     if (submitting.value || cart.items.length === 0) return
+
+    // validate first, so a mistake never leaves a blank tab behind
+    if (!orderType.value) {
+        orderError.value = 'Choose dine in or takeaway.'
+        return
+    }
 
     submitting.value = true
     orderError.value = ''
     confirmation.value = null
 
+    // a tab opened after an await is blocked as a popup, so open it now, inside the click
     const paymentWindow = window.open('about:blank', '_blank')
+    let handedOff = false
+
     try {
         attemptKey ??= crypto.randomUUID()
+
         const response = await fetch(`${API_URL}/api/orders`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attemptKey },
-            body: JSON.stringify({ ...reshapeList(cart.items), payOnline: true }),
+            body: JSON.stringify({
+                ...reshapeList(cart.items),
+                orderType: orderType.value,
+                tableLabel: orderType.value === 'DineIn' ? tableLabel.value : null,
+                customerName: orderType.value === 'Takeaway' ? customerName.value : '',
+            }),
         })
 
         if (response.status === 429) {
             orderError.value = 'Too many orders from this device. Please wait a minute and try again.'
-            paymentWindow?.close()
             return
         }
 
         if (!response.ok) {
             orderError.value = await readError(response, 'The order was rejected.')
-            paymentWindow?.close()
             return
         }
 
@@ -140,21 +157,23 @@ async function placeOrder()
         cart.clear()
         attemptKey = null
 
-        // an online-payment order carries a Stripe URL: send the customer there to pay
-        if (confirmation.value.paymentUrl) {
+        const url = confirmation.value.paymentUrl
+        if (url) {
             if (paymentWindow) {
-                paymentWindow.location.href = confirmation.value.paymentUrl
+                paymentWindow.opener = null    // the payment page gets no handle back to this one
+                paymentWindow.location.href = url
+                handedOff = true
+            } else {
+                window.location.href = url     // popup blocked: pay in this tab instead
             }
-            return
         }
     } catch (e) {
         orderError.value = 'Could not reach the server.'
-        paymentWindow?.close()
         console.error(e)
     } finally {
+        if (!handedOff) paymentWindow?.close()   // also runs after every early return above
         submitting.value = false
     }
-
 }
 
 
@@ -211,11 +230,35 @@ async function placeOrder()
             </ul>
 
             <p class="total">Total: <strong>${{ cart.total.toFixed(2) }}</strong></p>
-            <button v-if="cart.items.length" @click="cart.clear()">Clear cart</button>
 
-            <button v-if="cart.items.length" :disabled="submitting || cart.items.some(l => l.unavailable) " @click="placeOrder">
-                {{ submitting ? 'Placing order...' : 'Place order' }}
-            </button>
+            <fieldset v-if="cart.items.length" class="details">
+                <legend>Your order</legend>
+
+                <div class="choices">
+                    <label><input type="radio" v-model="orderType" value="DineIn" /> Dine in</label>
+                    <label><input type="radio" v-model="orderType" value="Takeaway" /> Takeaway</label>
+                </div>
+
+                <label v-if="orderType === 'DineIn'">
+                    Table
+                    <input v-model="tableLabel" maxlength="10" placeholder="e.g. 12" />
+                </label>
+
+                <label v-if="orderType === 'Takeaway'">
+                    {{ orderType === 'Takeaway' ? 'Name for pickup' : '' }}
+                    <input v-model="customerName" maxlength="40" />
+                </label>
+
+
+
+                <button :disabled="submitting || cart.items.some(l => l.unavailable)" @click="placeOrder">
+                    {{ submitting ? 'Opening payment...' : 'Pay and place order' }}
+                </button>
+
+                <button v-if="cart.items.length" @click="cart.clear()">Clear cart</button>
+            </fieldset>
+
+   
 
             <p v-if="orderError" class="error">{{ orderError }}</p>
 
@@ -292,6 +335,42 @@ async function placeOrder()
     .success {
         color: #008000;
     }
+
+    .details {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        margin: 1rem 0;
+        padding: 0.75rem;
+        border: 1px solid #ddd;
+        border-radius: 8px;
+    }
+
+        .details label {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+            font-weight: 600;
+        }
+
+        .details input[type='text'],
+        .details input:not([type]) {
+            padding: 0.5rem;
+            font-size: 1rem;
+            border: 1px solid #bbb;
+            border-radius: 6px;
+        }
+
+    .choices {
+        display: flex;
+        gap: 1rem;
+    }
+
+        .choices label {
+            flex-direction: row;
+            align-items: center;
+            gap: 0.4rem;
+        }
     .filters {
         display: flex;
         flex-wrap: wrap;

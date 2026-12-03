@@ -15,7 +15,12 @@ public class IdempotencyTests : IClassFixture<TestFactory>
 
     private static Task<HttpResponseMessage> Post(HttpClient client, string? key, params (int id, int qty)[] lines)
     {
-        var body = new { items = lines.Select(l => new { menuItemId = l.id, quantity = l.qty }).ToArray() };
+        var body = new
+        {
+            items = lines.Select(l => new { menuItemId = l.id, quantity = l.qty }).ToArray(),
+            orderType = "DineIn",
+            tableLabel = "T1"
+        };
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/orders") { Content = JsonContent.Create(body) };
         if (key != null) request.Headers.Add("Idempotency-Key", key);
         return client.SendAsync(request);
