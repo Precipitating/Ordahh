@@ -65,13 +65,24 @@ public class PaymentsController : ControllerBase
                 switch (stripeEvent.Type)
                 {
                     case "checkout.session.completed":
-                        // a completed session is only money once Stripe says it's paid
                         if (session.PaymentStatus == "paid")
                             await _payments.ConfirmPaidAsync(session.Id);
                         break;
 
                     case "checkout.session.expired":
                         await _payments.CancelUnpaidAsync(session.Id);
+                        break;
+                }
+            }
+            else if (stripeEvent.Data.Object is Stripe.Refund refund)
+            {
+                switch (stripeEvent.Type)
+                {
+                    case "refund.created":
+                    case "refund.updated":
+                        await _payments.UpdateRefundStatusAsync(
+                            refund.Id,
+                            refund.Status);
                         break;
                 }
             }

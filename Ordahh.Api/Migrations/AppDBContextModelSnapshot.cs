@@ -176,10 +176,25 @@ namespace Ordahh.Api.Migrations
                     b.Property<DateTime?>("PaymentExpiresAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("PaymentIntentId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PaymentRef")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PaymentUrl")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RefundId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RefundRetryCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("RefundStatus")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RefundedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Status")

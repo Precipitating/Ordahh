@@ -13,19 +13,22 @@ public class PaymentService
     private readonly IHubContext<TrackingHub> _trackingHub;
     private readonly MenuNotifier _menu;
     private readonly ILogger<PaymentService> _logger;
+    private readonly IPaymentGateway _gateway;
 
     public PaymentService(
         AppDBContext db,
         IHubContext<OrdersHub> staffHub,
         IHubContext<TrackingHub> trackingHub,
         MenuNotifier menu,
-        ILogger<PaymentService> logger)
+        ILogger<PaymentService> logger,
+        IPaymentGateway gateway)
     {
         _db = db;
         _staffHub = staffHub;
         _trackingHub = trackingHub;
         _menu = menu;
         _logger = logger;
+        _gateway = gateway;
     }
 
     private Task<Order?> LoadAsync(string sessionId) =>
@@ -33,6 +36,8 @@ public class PaymentService
             .AsNoTracking()
             .Include(o => o.Items).ThenInclude(oi => oi.MenuItem)
             .FirstOrDefaultAsync(o => o.PaymentRef == sessionId);
+
+
 
     // Stripe says the payment succeeded. Returns true only for the delivery that actually made the change.
     public async Task<bool> ConfirmPaidAsync(string sessionId)
@@ -48,12 +53,61 @@ public class PaymentService
 
         if (claimed == 0)
         {
-            var existing = await _db.Orders.AsNoTracking().FirstOrDefaultAsync(o => o.PaymentRef == sessionId);
+            var existing = await _db.Orders
+                .AsNoTracking()
+                .FirstOrDefaultAsync(o => o.PaymentRef == sessionId);
+
             if (existing == null)
-                _logger.LogWarning("Payment confirmation for unknown session {SessionId}", sessionId);
-            else if (existing.Status == OrderStatus.Cancelled)
-                _logger.LogError("Order {OrderId} was paid but is already cancelled and needs a refund", existing.Id);
-            return false;   // a duplicate delivery, or nothing to do
+            {
+                _logger.LogWarning(
+                    "Payment confirmation for unknown session {SessionId}",
+                    sessionId);
+
+                return false;
+            }
+
+            if (existing.Status == OrderStatus.Cancelled)
+            {
+                // Stripe confirmed payment after the order was cancelled.
+                // Record the payment without changing the order status.
+                var paidAtUpdated = await _db.Orders
+                    .Where(o =>
+                        o.Id == existing.Id &&
+                        o.Status == OrderStatus.Cancelled &&
+                        o.PaidAt == null)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(o => o.PaidAt, now));
+
+                // Attempt the refund. This also retries if a previous
+                // webhook delivery recorded payment but the refund failed.
+                await RefundOrderAsync(existing.Id);
+
+                // Refresh the tracking page with the latest refund information.
+                var cancelledOrder = await LoadAsync(sessionId);
+
+                try
+                {
+                    if (cancelledOrder != null)
+                    {
+                        await _trackingHub.Clients
+                            .Group(TrackingHub.GroupName(cancelledOrder.TrackingCode))
+                            .SendAsync(
+                                "OrderStatusChanged",
+                                OrderMapping.ToTracking(cancelledOrder));
+                    }
+                }
+                catch (Exception e)
+                {
+                    _logger.LogError(
+                        e,
+                        "Push failed for late payment on cancelled order {OrderId}",
+                        existing.Id);
+                }
+
+                return paidAtUpdated > 0;
+            }
+
+            return false;
         }
 
         // it's a real order now: tell staff, and the customer's tracking page
@@ -115,4 +169,98 @@ public class PaymentService
         await _menu.NotifyAsync();   // the stock came back
         return true;
     }
+
+    public async Task<bool> RefundOrderAsync(int orderId)
+    {
+        var order = await _db.Orders
+            .AsNoTracking()
+            .FirstOrDefaultAsync(o => o.Id == orderId);
+
+        if (order == null)
+            return false;
+
+        // Only cancelled, paid orders can be refunded
+        if (order.Status != OrderStatus.Cancelled || order.PaidAt == null)
+            return false;
+
+        // A successful refund must never be repeated
+        if (order.RefundStatus == "succeeded")
+            return true;
+
+        // Only allow another attempt if the previous refund failed
+        if (!string.IsNullOrWhiteSpace(order.RefundId) &&
+            order.RefundStatus != "failed")
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(order.PaymentRef))
+            return false;
+
+        var retryNumber = order.RefundRetryCount + 1;
+        var idempotencyKey = $"refund-{order.TrackingCode}-{retryNumber}";
+
+        try
+        {
+            var refund = await _gateway.RefundAsync(
+                order.PaymentRef,
+                idempotencyKey);
+
+            var refundedAt = refund.Status == "succeeded"
+                ? DateTime.UtcNow
+                : (DateTime?)null;
+
+            // Only save if another request hasn't already recorded a refund
+            var updated = await _db.Orders
+                .Where(o =>
+                    o.Id == orderId &&
+                    o.Status == OrderStatus.Cancelled &&
+                    o.PaidAt != null &&
+                   o.RefundStatus != "succeeded")
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(o => o.RefundId, refund.RefundId)
+                    .SetProperty(o => o.RefundStatus, refund.Status)
+                    .SetProperty(o => o.RefundedAt, refundedAt)
+                    .SetProperty(o => o.RefundRetryCount, retryNumber));
+
+            return updated > 0 ||
+                await _db.Orders.AnyAsync(o =>
+                    o.Id == orderId &&
+                    o.RefundId != null);
+        }
+        catch (Exception e)
+        {
+            _logger.LogError(e,
+                "Refund failed for order {OrderId}", orderId);
+
+            return false;
+        }
+    }
+
+
+public async Task UpdateRefundStatusAsync(string refundId, string? status)
+{
+    if (string.IsNullOrWhiteSpace(refundId))
+        return;
+
+    var query = _db.Orders
+        .Where(o => o.RefundId == refundId);
+
+    if (status == "succeeded")
+    {
+        await query.ExecuteUpdateAsync(s => s
+            .SetProperty(o => o.RefundStatus, status)
+            .SetProperty(o => o.RefundedAt, o => o.RefundedAt ?? DateTime.UtcNow));
+    }
+    else
+    {
+        await query.ExecuteUpdateAsync(s => s
+            .SetProperty(o => o.RefundStatus, status));
+    }
+}
+
+
+
+
+
 }

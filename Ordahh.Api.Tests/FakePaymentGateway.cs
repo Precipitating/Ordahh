@@ -1,10 +1,15 @@
 ﻿using System.Collections.Concurrent;
 using Ordahh.Api.Services;
 
+
 public class FakePaymentGateway : IPaymentGateway
 {
     public ConcurrentBag<string> Created { get; } = new();
     public ConcurrentBag<string> Expired { get; } = new();
+
+    public List<(string SessionId, string IdempotencyKey)> RefundCalls { get; } = new();
+
+    public bool ShouldFailRefund { get; set; }
     public volatile bool Fail;
 
     public Task<PaymentSession> CreateCheckoutAsync(
@@ -22,5 +27,21 @@ public class FakePaymentGateway : IPaymentGateway
     {
         Expired.Add(sessionId);
         return Task.CompletedTask;
+    }
+
+    public Task<RefundResult> RefundAsync(
+     string sessionId,
+     string idempotencyKey)
+    {
+        RefundCalls.Add((sessionId, idempotencyKey));
+
+        if (ShouldFailRefund)
+        {
+            return Task.FromResult(
+                new RefundResult("re_test_refund_failed", "failed"));
+        }
+
+        return Task.FromResult(
+            new RefundResult("re_test_refund_123", "succeeded"));
     }
 }

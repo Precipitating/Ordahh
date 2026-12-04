@@ -10,6 +10,10 @@ public static class OrderMapping
         Id = o.Id,
         CreatedAt = DateTime.SpecifyKind(o.CreatedAt, DateTimeKind.Utc),
         Status = o.Status,
+        PaidAt = o.PaidAt,
+        RefundId = o.RefundId,
+        RefundStatus = o.RefundStatus,
+        RefundedAt = o.RefundedAt,
         Total = o.Total,
         TrackingCode = o.TrackingCode,
         PaymentUrl = o.Status == OrderStatus.PendingPayment ? o.PaymentUrl : null,
@@ -18,7 +22,6 @@ public static class OrderMapping
         TableLabel = o.TableLabel,
         CustomerName = o.CustomerName,
     };
-
     public static TrackingResponse ToTracking(Order o) => new TrackingResponse
     {
         Status = o.Status,

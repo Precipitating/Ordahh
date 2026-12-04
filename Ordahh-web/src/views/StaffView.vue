@@ -1,3 +1,4 @@
+
 <script setup>
 import { ref, onMounted, onUnmounted, computed } from 'vue'
 import * as signalR from '@microsoft/signalr'
@@ -13,6 +14,7 @@ const error = ref('')
 const auth = useAuthStore()
 const router = useRouter()
 const { authFetch } = useApi()
+
 const connection = new signalR.HubConnectionBuilder()
         .withUrl(`${API_URL}/hubs/orders`, {
             accessTokenFactory: () => auth.token
@@ -23,7 +25,11 @@ const connection = new signalR.HubConnectionBuilder()
 const showClosed = ref(false)
 const now = ref(Date.now())
 let clockTimer
-const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto', style: 'short' })
+
+const rtf = new Intl.RelativeTimeFormat('en', {
+        numeric: 'auto',
+        style: 'short'
+})
 
 const transitions = {
         Received: ['Preparing', 'Cancelled'],
@@ -31,8 +37,13 @@ const transitions = {
         Completed: [],
         Cancelled: [],
 }
+
 const updatingId = ref(null)
 const statusError = ref('')
+
+const refundingId = ref(null)
+const refundError = ref('')
+const refundSuccess = ref('')
 
 const actionLabels = {
         Preparing: 'Start preparing',
@@ -47,31 +58,30 @@ const columns = [
         { status: 'Cancelled', title: 'Cancelled', closed: true },
 ]
 
-
-// ------------------------------------------------------------------------------------------- //
-
-
-
-// the closed columns only appear when the checkbox is ticked
+// Only show closed columns when checkbox is ticked
 const visibleColumns = computed(() =>
         columns.filter(c => showClosed.value || !c.closed)
 )
 
-// one bucket of orders per status
+// One bucket of orders per status
 const ordersByStatus = computed(() => {
         const groups = {}
+
         for (const c of columns) groups[c.status] = []
+
         for (const o of orders.value) {
             if (groups[o.status]) groups[o.status].push(o)
         }
-        // active columns: oldest first (longest wait on top); closed: newest first
+
+        // Active columns: oldest first; closed: newest first
         for (const c of columns) {
             if (!c.closed) groups[c.status].reverse()
         }
+
         return groups
 })
 
-// convert an ISO timestamp into a human-friendly relative time string
+// Convert an ISO timestamp into a human-friendly relative time string
 function timeAgo(iso) {
         const then = new Date(iso)
         const minutes = Math.floor((now.value - then.getTime()) / 60000)
@@ -86,14 +96,16 @@ function timeAgo(iso) {
         if (days < 7) return rtf.format(-days, 'day')
 
         const options = { month: 'short', day: 'numeric' }
+
         if (then.getFullYear() !== new Date(now.value).getFullYear()) {
             options.year = 'numeric'
         }
+
         return then.toLocaleDateString('en', options)
 }
 
 onMounted(() => {
-        // keep the "now" value current so relative times stay fresh
+        // Keep relative times current
         clockTimer = setInterval(() => {
             now.value = Date.now()
         }, 30000)
@@ -104,7 +116,7 @@ onMounted(() => {
 
         connection.onreconnected(() => {
             console.log('Reconnected to SignalR hub')
-            fetchSite() // catch up on anything missed while disconnected
+            fetchSite()
         })
 
         connection.onclose(() => {
@@ -115,17 +127,18 @@ onMounted(() => {
             const exists = orders.value.some(o => o.id === order.id)
             if (exists) return
 
-            orders.value.unshift(order) // newest first
+            orders.value.unshift(order)
         })
 
-        // replace an order in the list when its status changes
-        // NOTE: this string must match the event name your controller sends
         connection.on('StatusUpdated', (updated) => {
             const index = orders.value.findIndex(o => o.id === updated.id)
-            if (index !== -1) orders.value[index] = updated
+
+            if (index !== -1) {
+                orders.value[index] = updated
+            }
         })
 
-        fetchSite() // initial load, independent of the connection
+        fetchSite()
 
         connection.start()
             .then(() => console.log('Connected to SignalR hub'))
@@ -137,56 +150,113 @@ onUnmounted(() => {
         connection.stop()
 })
 
-// fetch the list of orders from the server
+// Fetch orders from the server
 async function fetchSite() {
-    try {
-        const response = await authFetch('/api/orders')
-        if (!response.ok) throw new Error(`Server returned ${response.status}`)
-        orders.value = await response.json()
-        error.value = ''
-    } catch (e) {
-        // authFetch has already logged out and redirected on an expired session
-        if (e.message !== 'Session expired') error.value = 'Could not load orders.'
-        console.error(e)
-    } finally {
-        loading.value = false
-    }
+        try {
+            const response = await authFetch('/api/orders')
+
+            if (!response.ok) {
+                throw new Error(`Server returned ${response.status}`)
+            }
+
+            orders.value = await response.json()
+            error.value = ''
+        } catch (e) {
+            if (e.message !== 'Session expired') {
+                error.value = 'Could not load orders.'
+            }
+
+            console.error(e)
+        } finally {
+            loading.value = false
+        }
 }
 
 async function changeStatus(order, newStatus) {
-    if (updatingId.value !== null) return
-    if (newStatus === 'Cancelled' && !confirm(`Cancel order #${order.id}?`)) return
+        if (updatingId.value !== null) return
 
-    updatingId.value = order.id
-    statusError.value = ''
+        if (
+            newStatus === 'Cancelled' &&
+            !confirm(`Cancel order #${order.id}?`)
+        ) return
 
-    try {
-        const response = await authFetch(`/api/orders/${order.id}/status`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status: newStatus }),
-        })
+        updatingId.value = order.id
+        statusError.value = ''
 
-        if (!response.ok) {
-            statusError.value = await readError(response, 'Could not update the order.')
-            return
+        try {
+            const response = await authFetch(`/api/orders/${order.id}/status`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status: newStatus }),
+            })
+
+            if (!response.ok) {
+                statusError.value = await readError(
+                    response,
+                    'Could not update the order.'
+                )
+                return
+            }
+
+            const updated = await response.json()
+            const index = orders.value.findIndex(o => o.id === updated.id)
+
+            if (index !== -1) {
+                orders.value[index] = updated
+            }
+        } catch (e) {
+            if (e.message !== 'Session expired') {
+                statusError.value = 'Could not reach the server.'
+            }
+
+            console.error(e)
+        } finally {
+            updatingId.value = null
         }
+}
 
-        const updated = await response.json()
-        const index = orders.value.findIndex(o => o.id === updated.id)
-        if (index !== -1) orders.value[index] = updated
-    } catch (e) {
-        if (e.message !== 'Session expired') statusError.value = 'Could not reach the server.'
-        console.error(e)
-    } finally {
-        updatingId.value = null
-    }
+// Retry a failed Stripe refund
+async function retryRefund(order) {
+        if (refundingId.value !== null) return
+
+        if (!confirm(`Retry the refund for order #${order.id}?`)) return
+
+        refundingId.value = order.id
+        refundError.value = ''
+        refundSuccess.value = ''
+
+        try {
+            const response = await authFetch(`/api/orders/${order.id}/refund`, {
+                method: 'POST'
+            })
+
+            if (!response.ok) {
+                refundError.value = await readError(
+                    response,
+                    'Could not retry the refund.'
+                )
+                return
+            }
+
+            refundSuccess.value = `Refund retry submitted for order #${order.id}.`
+
+            await fetchSite()
+        } catch (e) {
+            if (e.message !== 'Session expired') {
+                refundError.value = 'Could not reach the server.'
+            }
+
+            console.error(e)
+        } finally {
+            refundingId.value = null
+        }
 }
 </script>
 
 <template>
     <main>
-        <StaffNav/>
+        <StaffNav />
+
         <div class="toolbar">
             <label>
                 <input type="checkbox" v-model="showClosed" />
@@ -194,44 +264,108 @@ async function changeStatus(order, newStatus) {
             </label>
         </div>
 
+        <p v-if="statusError" class="error">
+            {{ statusError }}
+        </p>
 
+        <p v-if="refundError" class="error">
+            {{ refundError }}
+        </p>
 
-        <p v-if="statusError" class="error">{{ statusError }}</p>
+        <p v-if="refundSuccess" class="success">
+            {{ refundSuccess }}
+        </p>
 
         <p v-if="loading">Loading...</p>
         <p v-else-if="error">{{ error }}</p>
         <p v-else-if="orders.length === 0">No orders yet.</p>
 
         <div v-if="!loading" class="board">
-            <section v-for="col in visibleColumns" :key="col.status" class="column">
+            <section v-for="col in visibleColumns"
+                     :key="col.status"
+                     class="column">
                 <h2>
                     {{ col.title }}
-                    <span class="count">{{ ordersByStatus[col.status].length }}</span>
+                    <span class="count">
+                        {{ ordersByStatus[col.status].length }}
+                    </span>
                 </h2>
 
-                <p v-if="ordersByStatus[col.status].length === 0" class="empty">Nothing here</p>
+                <p v-if="ordersByStatus[col.status].length === 0"
+                   class="empty">
+                    Nothing here
+                </p>
 
                 <section v-for="order in ordersByStatus[col.status]"
                          :key="order.id"
                          class="order"
                          :class="`status-${order.status}`">
                     <h3>
-                        <span class="where" :class="order.orderType === 'DineIn' ? 'where-table' : 'where-takeaway'">
-                            {{ order.orderType === 'DineIn' ? `Table ${order.tableLabel}` : 'Takeaway' }}
+                        <span class="where"
+                              :class="order.orderType === 'DineIn'
+                                ? 'where-table'
+                                : 'where-takeaway'">
+                            {{
+ order.orderType === 'DineIn'
+                                ? `Table ${order.tableLabel}`
+                                : 'Takeaway'
+                            }}
                         </span>
+
                         <span class="order-no">#{{ order.id }}</span>
                         <span class="status">{{ order.status }}</span>
                     </h3>
-                    <p v-if="order.customerName" class="who">{{ order.customerName }}</p>
-                    <p class="time">{{ timeAgo(order.createdAt) }}</p>
+
+                    <p v-if="order.customerName" class="who">
+                        {{ order.customerName }}
+                    </p>
+
+                    <p class="time">
+                        {{ timeAgo(order.createdAt) }}
+                    </p>
 
                     <ul>
-                        <li v-for="line in order.items" :key="line.menuItemId">
+                        <li v-for="line in order.items"
+                            :key="line.menuItemId">
                             {{ line.quantity }}x {{ line.name }}
                         </li>
                     </ul>
 
-                    <p><strong>Total: ${{ order.total.toFixed(2) }}</strong></p>
+                    <p>
+                        <strong>Total: ${{ order.total.toFixed(2) }}</strong>
+                    </p>
+
+                    <!-- Refund information -->
+                    <div v-if="order.status === 'Cancelled' && order.paidAt"
+                         class="refund-info">
+                        <p>
+                            <strong>Refund status:</strong>
+
+                            <span :class="`refund-${order.refundStatus || 'none'}`">
+                                {{ order.refundStatus || 'Not submitted' }}
+                            </span>
+                        </p>
+
+                        <p v-if="order.refundedAt">
+                            <strong>Refunded:</strong>
+                            {{ new Date(order.refundedAt).toLocaleString() }}
+                        </p>
+
+                        <p v-if="order.refundId" class="refund-id">
+                            Refund ID: {{ order.refundId }}
+                        </p>
+
+                        <button v-if="order.refundStatus === 'failed'"
+                                class="retry-refund"
+                                :disabled="refundingId !== null"
+                                @click="retryRefund(order)">
+                            {{
+                                refundingId === order.id
+                                    ? 'Retrying...'
+                                    : 'Retry refund'
+                            }}
+                        </button>
+                    </div>
 
                     <div class="actions">
                         <button v-for="next in transitions[order.status] ?? []"
@@ -321,6 +455,7 @@ async function changeStatus(order, newStatus) {
     ul {
         padding-left: 1.2rem;
     }
+
     .where {
         padding: 0.1rem 0.6rem;
         border-radius: 999px;
@@ -348,30 +483,34 @@ async function changeStatus(order, newStatus) {
         margin: 0.25rem 0;
         font-weight: 600;
     }
+
     .error {
         color: #b00020;
     }
 
-    /* status colours on the card */
+    .success {
+        color: #2e7d32;
+    }
+
+    /* Status colours on the card */
     .status-Received {
-        border-left-color: #e65100; /* orange: needs attention */
+        border-left-color: #e65100;
     }
 
     .status-Preparing {
-        border-left-color: #1565c0; /* blue: in progress */
+        border-left-color: #1565c0;
     }
 
     .status-Completed {
-        border-left-color: #2e7d32; /* green: done */
+        border-left-color: #2e7d32;
         opacity: 0.75;
     }
 
     .status-Cancelled {
-        border-left-color: #9e9e9e; /* grey: closed */
-        opacity: 0.6;
+        border-left-color: #9e9e9e;
     }
 
-    /* status colours on the label */
+    /* Status colours on the label */
     .status-Received .status {
         color: #e65100;
     }
@@ -388,7 +527,66 @@ async function changeStatus(order, newStatus) {
         color: #757575;
     }
 
-    /* action buttons */
+    /* Refund information */
+    .refund-info {
+        background: #f5f5f5;
+        border: 1px solid #ddd;
+        border-radius: 6px;
+        padding: 0.6rem 0.75rem;
+        margin-top: 0.75rem;
+    }
+
+        .refund-info p {
+            margin: 0.25rem 0;
+        }
+
+    .refund-id {
+        font-size: 0.8rem;
+        color: #666;
+        overflow-wrap: anywhere;
+    }
+
+    .refund-succeeded {
+        color: #2e7d32;
+        font-weight: 700;
+    }
+
+    .refund-failed {
+        color: #b00020;
+        font-weight: 700;
+    }
+
+    .refund-pending {
+        color: #e65100;
+        font-weight: 700;
+    }
+
+    .refund-none {
+        color: #666;
+    }
+
+    .retry-refund {
+        min-height: 40px;
+        margin-top: 0.5rem;
+        padding: 0.4rem 1rem;
+        background: #b00020;
+        color: white;
+        border: none;
+        border-radius: 6px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+        .retry-refund:hover {
+            filter: brightness(1.1);
+        }
+
+        .retry-refund:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+    /* Action buttons */
     .actions {
         display: flex;
         flex-wrap: wrap;
@@ -417,7 +615,7 @@ async function changeStatus(order, newStatus) {
             background: #2e7d32;
         }
 
-        /* destructive action: outlined, so it's harder to hit by habit */
+        /* Destructive action */
         .actions .btn-Cancelled {
             background: transparent;
             color: #b00020;

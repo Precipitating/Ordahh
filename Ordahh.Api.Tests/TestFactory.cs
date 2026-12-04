@@ -34,6 +34,7 @@ public class TestFactory : WebApplicationFactory<Program>
         builder.UseSetting("Seed:StaffPassword", "TestPassword123!");
         builder.UseSetting("RateLimit:OrderPermitLimit", OrderLimit.ToString());
         builder.UseSetting("Payments:RequireOnline", RequireOnline ? "true" : "false");
+
         // Give this factory its own SQLite database.
         builder.UseSetting(
             "ConnectionStrings:Default",

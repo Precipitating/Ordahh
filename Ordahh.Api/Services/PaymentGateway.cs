@@ -5,7 +5,7 @@ namespace Ordahh.Api.Services;
 
 public record PaymentLine(string Name, long UnitAmountCents, int Quantity);
 public record PaymentSession(string SessionId, string Url);
-
+public record RefundResult(string RefundId, string? Status);
 public interface IPaymentGateway
 {
     Task<PaymentSession> CreateCheckoutAsync(
@@ -13,6 +13,9 @@ public interface IPaymentGateway
         string successUrl, string cancelUrl, DateTime expiresAtUtc);
 
     Task ExpireAsync(string sessionId);
+
+    Task<RefundResult> RefundAsync(string sessionId, string idempotencyKey);
+
 }
 
 public class StripePaymentGateway : IPaymentGateway
@@ -66,4 +69,29 @@ public class StripePaymentGateway : IPaymentGateway
     {
         await Client().V1.Checkout.Sessions.ExpireAsync(sessionId);
     }
+
+    public async Task<RefundResult> RefundAsync(string sessionId,string idempotencyKey)
+    {
+        var client = Client();
+
+        var session = await client.V1.Checkout.Sessions.GetAsync(sessionId);
+
+        if (string.IsNullOrWhiteSpace(session.PaymentIntentId))
+            throw new InvalidOperationException(
+                "Checkout Session has no PaymentIntent.");
+
+        var refund = await client.V1.Refunds.CreateAsync(
+            new RefundCreateOptions
+            {
+                PaymentIntent = session.PaymentIntentId,
+                Reason = "requested_by_customer"
+            },
+            new RequestOptions
+            {
+                IdempotencyKey = idempotencyKey
+            });
+
+        return new RefundResult(refund.Id, refund.Status);
+    }
+
 }

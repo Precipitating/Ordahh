@@ -22,6 +22,7 @@ public class OrdersController : ControllerBase
     private readonly ILogger<OrdersController> _logger;
     private readonly MenuNotifier _menu;
     private readonly IPaymentGateway _payments;
+    private readonly PaymentService _paymentService;
 
     private readonly IConfiguration _config;
 
@@ -32,6 +33,7 @@ public class OrdersController : ControllerBase
         IHubContext<TrackingHub> trackingHub,
         ILogger<OrdersController> logger,
         MenuNotifier menu,
+        PaymentService paymentService,
         IPaymentGateway payments,
         IConfiguration config
         )
@@ -44,6 +46,7 @@ public class OrdersController : ControllerBase
         _logger = logger;
         _menu = menu;
         _payments = payments;
+        _paymentService = paymentService;
         _config = config;
     }
 
@@ -114,7 +117,14 @@ public class OrdersController : ControllerBase
 
             await tx.CommitAsync();
 
-            // ExecuteUpdateAsync bypasses change tracking, so refresh our copy of the order
+            // Refresh the order after the cancellation
+            await _db.Entry(order).ReloadAsync();
+
+            // Refund if the order was paid.
+            // RefundOrderAsync handles unpaid orders and missing PaymentRef safely.
+            await _paymentService.RefundOrderAsync(id);
+
+            // Refresh again so the response has the latest refund information
             await _db.Entry(order).ReloadAsync();
 
             await _menu.NotifyAsync();
@@ -145,6 +155,48 @@ public class OrdersController : ControllerBase
 
         return Ok(response);
     }
+
+    [Authorize(Roles = "Staff")]
+    [HttpPost("{id}/refund")]
+    public async Task<IActionResult> RetryRefund(int id)
+    {
+        var order = await _db.Orders
+            .AsNoTracking()
+            .FirstOrDefaultAsync(o => o.Id == id);
+
+        if (order == null)
+            return NotFound();
+
+        if (order.Status != OrderStatus.Cancelled ||
+            order.PaidAt == null ||
+            string.IsNullOrWhiteSpace(order.PaymentRef))
+        {
+            return Conflict("This order is not eligible for a refund.");
+        }
+
+        // A successful refund must never be repeated
+        if (!string.IsNullOrWhiteSpace(order.RefundId) &&
+            order.RefundStatus != "failed")
+        {
+            return Ok("A refund has already been submitted or completed.");
+        }
+
+        var success = await _paymentService.RefundOrderAsync(id);
+
+        if (!success)
+            return StatusCode(502, "The refund failed. Please try again.");
+
+        var updatedOrder = await _db.Orders
+            .AsNoTracking()
+            .FirstAsync(o => o.Id == id);
+
+        return Ok(new
+        {
+            updatedOrder.RefundId,
+            updatedOrder.RefundedAt
+        });
+    }
+
     [HttpGet("track/{code:guid}")]
     public async Task<IActionResult> Track(Guid code)
     {

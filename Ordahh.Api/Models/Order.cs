@@ -27,6 +27,14 @@ public class Order
     public string? TableLabel { get; set; }
     public string? CustomerName { get; set; }
 
+    public string? PaymentIntentId { get; set; }
+
+    public string? RefundId { get; set; }
+    public int RefundRetryCount { get; set; }
+    public string? RefundStatus { get; set; }
+
+    public DateTime? RefundedAt { get; set; }
+
 }
 public enum OrderStatus
 {
