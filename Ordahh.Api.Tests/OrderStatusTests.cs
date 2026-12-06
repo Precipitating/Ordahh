@@ -1,7 +1,7 @@
-﻿using System.Net;
+﻿using Ordahh.Api.Models;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Ordahh.Api.Models;
 
 public class OrderStatusTests : IClassFixture<TestFactory>
 {
@@ -69,15 +69,15 @@ public class OrderStatusTests : IClassFixture<TestFactory>
     }
 
     [Fact]
-    public async Task PreparingToCancelled_IsRefused()
+    public async Task PreparingToCancelled_IsAllowed()
     {
         var (staff, id) = await NewOrderAsync();
         await TestHelpers.PatchStatusAsync(staff, id, "Preparing");
 
         var response = await TestHelpers.PatchStatusAsync(staff, id, "Cancelled");
 
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal(OrderStatus.Preparing, await TestHelpers.GetStatusAsync(_factory, id));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(OrderStatus.Cancelled, await TestHelpers.GetStatusAsync(_factory, id));
     }
 
     [Theory]

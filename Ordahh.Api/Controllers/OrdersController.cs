@@ -52,8 +52,8 @@ public class OrdersController : ControllerBase
 
     private static readonly Dictionary<OrderStatus, OrderStatus[]> AllowedMoves = new()
     {
-        [OrderStatus.Received] = new[] { OrderStatus.Preparing, OrderStatus.Cancelled },
-        [OrderStatus.Preparing] = new[] { OrderStatus.Completed },
+        [OrderStatus.Received] = [OrderStatus.Preparing, OrderStatus.Cancelled],
+        [OrderStatus.Preparing] = [OrderStatus.Completed, OrderStatus.Cancelled],
         [OrderStatus.Completed] = Array.Empty<OrderStatus>(),
         [OrderStatus.Cancelled] = Array.Empty<OrderStatus>(),
         [OrderStatus.PendingPayment] = Array.Empty<OrderStatus>()
@@ -96,32 +96,32 @@ public class OrdersController : ControllerBase
 
         if (request.Status == OrderStatus.Cancelled)
         {
-            // all reads are done; the first statement in the transaction is a write
+            var previous = order.Status;   // Received or Preparing; AllowedMoves already checked
+
             await using var tx = await _db.Database.BeginTransactionAsync();
 
-            // 1. Claim the cancellation. Only one request can change Received -> Cancelled.
+            // Claim the cancellation. If staff moved the order on in the meantime, nothing matches.
             var claimed = await _db.Orders
-                .Where(o => o.Id == id && o.Status == OrderStatus.Received)
+                .Where(o => o.Id == id && o.Status == previous)
                 .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, OrderStatus.Cancelled));
 
             if (claimed == 0)
                 return Conflict("This order was already changed by someone else.");   // rolls back
 
-            // 2. Give the quantities back, only for items whose stock is tracked
+            // Return stock to the menu. If the item was deleted, it will be ignored.
             foreach (var line in order.Items)
             {
                 await _db.MenuItems
                     .Where(m => m.Id == line.MenuItemId && m.Stock != null)
                     .ExecuteUpdateAsync(s => s.SetProperty(m => m.Stock, m => m.Stock + line.Quantity));
             }
+          
 
             await tx.CommitAsync();
 
-            // Refund if the order was paid.
-            // RefundOrderAsync handles unpaid orders and missing PaymentRef safely.
             await _paymentService.RefundOrderAsync(id);
 
-            // Refresh again so the response has the latest refund information
+            // Refresh so the response has the latest status and refund information
             await _db.Entry(order).ReloadAsync();
 
             await _menu.NotifyAsync();

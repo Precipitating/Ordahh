@@ -50,7 +50,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
         var order = await db.Orders.FirstAsync(o => o.Id == orderId);
 
         order.Status = status;
-        order.PaidAt = status == OrderStatus.Received
+        order.PaidAt = status is OrderStatus.Received or OrderStatus.Preparing
             ? DateTime.UtcNow
             : null;
         order.PaymentRef = sessionId;
@@ -60,10 +60,93 @@ public class OrderRefundTests : IClassFixture<TestFactory>
         return (orderId, sessionId);
     }
 
-    private async Task<PaymentService> GetPaymentServiceAsync(
-        IServiceScope scope)
+    [Fact]
+    public async Task StaffCancelsPreparingPaidOrder_Refunds()
     {
-        return scope.ServiceProvider.GetRequiredService<PaymentService>();
+        var (orderId, sessionId) = await CreatePaidOrderAsync(OrderStatus.Preparing);
+        var staff = await TestHelpers.CreateStaffClientAsync(_factory);
+        var callsBefore = _factory.Gateway.RefundCalls.Count;
+
+        var response = await staff.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status",
+            new { status = OrderStatus.Cancelled });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(callsBefore + 1, _factory.Gateway.RefundCalls.Count);
+        Assert.Equal(sessionId, _factory.Gateway.RefundCalls.Last().SessionId);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDBContext>();
+        var order = await db.Orders.FirstAsync(o => o.Id == orderId);
+
+        Assert.Equal(OrderStatus.Cancelled, order.Status);
+        Assert.Equal("succeeded", order.RefundStatus);
+    }
+
+    [Fact]
+    public async Task CancellingAPreparingOrder_ReturnsStock()
+    {
+        var customer = _factory.CreateClient();
+        var itemId = await TestHelpers.AddMenuItemAsync(_factory, $"Prep-{Guid.NewGuid():N}", 4.00m, stock: 5);
+        var orderId = await TestHelpers.CreateOrderAsync(customer, itemId, 2);
+        Assert.Equal(3, await TestHelpers.GetStockAsync(_factory, itemId));
+
+        var staff = await TestHelpers.CreateStaffClientAsync(_factory);
+
+        var preparing = await staff.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status", new { status = OrderStatus.Preparing });
+        Assert.Equal(HttpStatusCode.OK, preparing.StatusCode);
+
+        var response = await staff.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status", new { status = OrderStatus.Cancelled });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(5, await TestHelpers.GetStockAsync(_factory, itemId));
+    }
+
+    [Fact]
+    public async Task StaffCancelsPreparingUnpaidOrder_DoesNotRequestRefund()
+    {
+        var customer = _factory.CreateClient();
+        var orderId = await TestHelpers.CreateOrderAsync(customer);
+        var staff = await TestHelpers.CreateStaffClientAsync(_factory);
+
+        await staff.PatchAsJsonAsync($"/api/orders/{orderId}/status", new { status = OrderStatus.Preparing });
+        var callsBefore = _factory.Gateway.RefundCalls.Count;
+
+        var response = await staff.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status",
+            new { status = OrderStatus.Cancelled });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(callsBefore, _factory.Gateway.RefundCalls.Count);
+    }
+
+    [Fact]
+    public async Task CancellingAReceivedOrder_StillReturnsStock()
+    {
+        var customer = _factory.CreateClient();
+        var itemId = await TestHelpers.AddMenuItemAsync(_factory, $"Recv-{Guid.NewGuid():N}", 4.00m, stock: 5);
+        var orderId = await TestHelpers.CreateOrderAsync(customer, itemId, 2);
+
+        var staff = await TestHelpers.CreateStaffClientAsync(_factory);
+        await staff.PatchAsJsonAsync($"/api/orders/{orderId}/status", new { status = OrderStatus.Cancelled });
+
+        Assert.Equal(5, await TestHelpers.GetStockAsync(_factory, itemId));
+    }
+
+    [Fact]
+    public async Task ACompletedOrder_CannotBeCancelled()
+    {
+        var customer = _factory.CreateClient();
+        var orderId = await TestHelpers.CreateOrderAsync(customer);
+        var staff = await TestHelpers.CreateStaffClientAsync(_factory);
+        await staff.PatchAsJsonAsync($"/api/orders/{orderId}/status", new { status = OrderStatus.Preparing });
+        await staff.PatchAsJsonAsync($"/api/orders/{orderId}/status", new { status = OrderStatus.Completed });
+
+        var response = await staff.PatchAsJsonAsync($"/api/orders/{orderId}/status", new { status = OrderStatus.Cancelled });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
 
     [Fact]

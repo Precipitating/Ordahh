@@ -33,7 +33,7 @@ const rtf = new Intl.RelativeTimeFormat('en', {
 
 const transitions = {
         Received: ['Preparing', 'Cancelled'],
-        Preparing: ['Completed'],
+        Preparing: ['Completed', 'Cancelled'],
         Completed: [],
         Cancelled: [],
 }
@@ -183,7 +183,11 @@ async function changeStatus(order, newStatus) {
 
         if (
             newStatus === 'Cancelled' &&
-            !confirm(`Cancel order #${order.id}?`)
+            !confirm(
+                order.status === 'Preparing'
+                    ? `Order #${order.id} is already being prepared. Cancel it anyway?`
+                    : `Cancel order #${order.id}?`
+            )
         ) return
 
         updatingId.value = order.id
