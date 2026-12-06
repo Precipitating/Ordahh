@@ -117,9 +117,6 @@ public class OrdersController : ControllerBase
 
             await tx.CommitAsync();
 
-            // Refresh the order after the cancellation
-            await _db.Entry(order).ReloadAsync();
-
             // Refund if the order was paid.
             // RefundOrderAsync handles unpaid orders and missing PaymentRef safely.
             await _paymentService.RefundOrderAsync(id);
@@ -175,11 +172,8 @@ public class OrdersController : ControllerBase
         }
 
         // A successful refund must never be repeated
-        if (!string.IsNullOrWhiteSpace(order.RefundId) &&
-            order.RefundStatus != "failed")
-        {
-            return Ok("A refund has already been submitted or completed.");
-        }
+        if (!RefundStatuses.CanRetry(order.RefundId, order.RefundStatus))
+            return Conflict("A refund has already been submitted or completed.");
 
         var success = await _paymentService.RefundOrderAsync(id);
 

@@ -114,6 +114,18 @@ onUnmounted(() => {
                 <a v-if="order.paymentUrl" :href="order.paymentUrl" class="pay-link">Pay now</a>
             </div>
 
+            <div v-if="order.refundState" class="refund-box" :class="{ refunded: order.refundState === 'Refunded' }">
+                <p class="refund-title">{{ order.refundState }}</p>
+
+                <p v-if="order.refundState === 'Refunded' && order.refundedAt" class="muted">
+                    Refunded on {{ new Date(order.refundedAt).toLocaleString()}}. <br/>
+                    Your bank may take a few days to show it.
+                </p>
+                <p v-else class="muted">
+                    Your payment is being returned to your original payment method.
+                </p>
+            </div>
+
             <p class="placed">Placed {{ new Date(order.createdAt).toLocaleString() }}</p>
 
             <ul class="lines">
@@ -169,6 +181,28 @@ onUnmounted(() => {
         margin: -0.5rem 0 1rem;
         color: #666;
         font-weight: 600;
+    }
+
+    .refund-box {
+        padding: 0.75rem 1rem;
+        margin-bottom: 1rem;
+        background: #fff8e1;
+        border-radius: 8px;
+    }
+
+        .refund-box.refunded {
+            background: #e8f5e9;
+        }
+
+    .refund-title {
+        margin: 0 0 0.25rem;
+        font-weight: 700;
+    }
+
+    .muted {
+        margin: 0;
+        color: #666;
+        font-size: 0.9rem;
     }
 
     .payment-box {

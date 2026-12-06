@@ -5,15 +5,16 @@ namespace Ordahh.Api.Services;
 
 public static class OrderMapping
 {
+
     public static OrderResponse ToResponse(Order o) => new OrderResponse
     {
         Id = o.Id,
         CreatedAt = DateTime.SpecifyKind(o.CreatedAt, DateTimeKind.Utc),
         Status = o.Status,
-        PaidAt = o.PaidAt,
+        PaidAt = AsUtc(o.PaidAt),
         RefundId = o.RefundId,
         RefundStatus = o.RefundStatus,
-        RefundedAt = o.RefundedAt,
+        RefundedAt = AsUtc(o.RefundedAt),
         Total = o.Total,
         TrackingCode = o.TrackingCode,
         PaymentUrl = o.Status == OrderStatus.PendingPayment ? o.PaymentUrl : null,
@@ -33,7 +34,9 @@ public static class OrderMapping
             : null,
         Items = o.Items.Select(ToLine).ToList(),
         OrderType = o.OrderType,
-        TableLabel = o.TableLabel
+        TableLabel = o.TableLabel,
+        RefundState = CustomerRefundState(o),
+        RefundedAt = AsUtc(o.RefundedAt),
     };
 
     private static OrderItemResponse ToLine(OrderItem oi) => new OrderItemResponse
@@ -43,4 +46,13 @@ public static class OrderMapping
         Quantity = oi.Quantity,
         UnitPrice = oi.UnitPrice
     };
+
+    private static string? CustomerRefundState(Order o) =>
+    o.Status != OrderStatus.Cancelled || o.PaidAt == null ? null
+    : o.RefundStatus == RefundStatuses.Succeeded ? "Refunded"
+    : "Refund processing";
+
+
+    private static DateTime? AsUtc(DateTime? d) =>
+    d.HasValue ? DateTime.SpecifyKind(d.Value, DateTimeKind.Utc) : null;
 }

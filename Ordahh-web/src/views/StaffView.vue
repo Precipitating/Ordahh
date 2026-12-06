@@ -81,6 +81,12 @@ const ordersByStatus = computed(() => {
         return groups
 })
 
+function canRetryRefund(order) {
+    return order.status === 'Cancelled' &&
+        !!order.paidAt &&
+        !['succeeded', 'pending', 'requires_action'].includes(order.refundStatus)
+}
+
 // Convert an ISO timestamp into a human-friendly relative time string
 function timeAgo(iso) {
         const then = new Date(iso)
@@ -306,7 +312,7 @@ async function retryRefund(order) {
                                 ? 'where-table'
                                 : 'where-takeaway'">
                             {{
- order.orderType === 'DineIn'
+                                order.orderType === 'DineIn'
                                 ? `Table ${order.tableLabel}`
                                 : 'Takeaway'
                             }}
@@ -355,7 +361,7 @@ async function retryRefund(order) {
                             Refund ID: {{ order.refundId }}
                         </p>
 
-                        <button v-if="order.refundStatus === 'failed'"
+                        <button v-if="canRetryRefund(order)"
                                 class="retry-refund"
                                 :disabled="refundingId !== null"
                                 @click="retryRefund(order)">

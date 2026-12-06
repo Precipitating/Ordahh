@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using Ordahh.Api.Data;
 using Ordahh.Api.Hubs;
 using Ordahh.Api.Models;
+using Stripe;
+using System.Net;
 
 namespace Ordahh.Api.Services;
 
@@ -176,47 +178,33 @@ public class PaymentService
             .AsNoTracking()
             .FirstOrDefaultAsync(o => o.Id == orderId);
 
-        if (order == null)
+        if (order == null) return false;
+
+        if (order.Status != OrderStatus.Cancelled ||
+            order.PaidAt == null ||
+            string.IsNullOrWhiteSpace(order.PaymentRef))
             return false;
 
-        // Only cancelled, paid orders can be refunded
-        if (order.Status != OrderStatus.Cancelled || order.PaidAt == null)
-            return false;
-
-        // A successful refund must never be repeated
-        if (order.RefundStatus == "succeeded")
-            return true;
-
-        // Only allow another attempt if the previous refund failed
-        if (!string.IsNullOrWhiteSpace(order.RefundId) &&
-            order.RefundStatus != "failed")
-        {
-            return false;
-        }
-
-        if (string.IsNullOrWhiteSpace(order.PaymentRef))
-            return false;
+        if (order.RefundStatus == RefundStatuses.Succeeded) return true;
+        if (!RefundStatuses.CanRetry(order.RefundId, order.RefundStatus)) return false;
 
         var retryNumber = order.RefundRetryCount + 1;
         var idempotencyKey = $"refund-{order.TrackingCode}-{retryNumber}";
 
         try
         {
-            var refund = await _gateway.RefundAsync(
-                order.PaymentRef,
-                idempotencyKey);
+            var refund = await _gateway.RefundAsync(order.PaymentRef, idempotencyKey);
 
-            var refundedAt = refund.Status == "succeeded"
+            var refundedAt = refund.Status == RefundStatuses.Succeeded
                 ? DateTime.UtcNow
                 : (DateTime?)null;
 
-            // Only save if another request hasn't already recorded a refund
             var updated = await _db.Orders
                 .Where(o =>
                     o.Id == orderId &&
                     o.Status == OrderStatus.Cancelled &&
                     o.PaidAt != null &&
-                   o.RefundStatus != "succeeded")
+                    o.RefundStatus != RefundStatuses.Succeeded)
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(o => o.RefundId, refund.RefundId)
                     .SetProperty(o => o.RefundStatus, refund.Status)
@@ -224,40 +212,83 @@ public class PaymentService
                     .SetProperty(o => o.RefundRetryCount, retryNumber));
 
             return updated > 0 ||
-                await _db.Orders.AnyAsync(o =>
-                    o.Id == orderId &&
-                    o.RefundId != null);
+                await _db.Orders.AnyAsync(o => o.Id == orderId && o.RefundId != null);
+        }
+        catch (StripeException e) when (e.StripeError != null && e.HttpStatusCode != HttpStatusCode.Conflict)
+        {
+            // Stripe answered with an error and stored it under this key,
+            // so the next attempt needs a fresh key
+            await _db.Orders
+                .Where(o => o.Id == orderId && o.RefundRetryCount < retryNumber)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.RefundRetryCount, retryNumber));
+
+            _logger.LogError(e, "Stripe rejected the refund for order {OrderId}", orderId);
+            return false;
         }
         catch (Exception e)
         {
-            _logger.LogError(e,
-                "Refund failed for order {OrderId}", orderId);
-
+            // no answer from Stripe (network, our own exception): keep the same key
+            _logger.LogError(e, "Refund failed for order {OrderId}", orderId);
             return false;
         }
     }
 
 
-public async Task UpdateRefundStatusAsync(string refundId, string? status)
-{
-    if (string.IsNullOrWhiteSpace(refundId))
-        return;
-
-    var query = _db.Orders
-        .Where(o => o.RefundId == refundId);
-
-    if (status == "succeeded")
+    public async Task UpdateRefundStatusAsync(string refundId, string? status)
     {
-        await query.ExecuteUpdateAsync(s => s
-            .SetProperty(o => o.RefundStatus, status)
-            .SetProperty(o => o.RefundedAt, o => o.RefundedAt ?? DateTime.UtcNow));
+        if (string.IsNullOrWhiteSpace(refundId) || string.IsNullOrWhiteSpace(status))
+            return;
+
+        if (!await _db.Orders.AnyAsync(o => o.RefundId == refundId))
+            throw new InvalidOperationException(
+                $"Refund {refundId} is not stored on an order yet; let Stripe retry.");
+
+        var open = _db.Orders.Where(o =>
+            o.RefundId == refundId &&
+            (o.RefundStatus == null ||
+             (o.RefundStatus != RefundStatuses.Succeeded &&
+              o.RefundStatus != RefundStatuses.Failed &&
+              o.RefundStatus != RefundStatuses.Canceled)));
+
+        int changed;
+        if (status == RefundStatuses.Succeeded)
+        {
+            var now = DateTime.UtcNow;
+            changed = await open.ExecuteUpdateAsync(s => s
+                .SetProperty(o => o.RefundStatus, status)
+                .SetProperty(o => o.RefundedAt, o => o.RefundedAt ?? now));
+        }
+        else
+        {
+            changed = await open.ExecuteUpdateAsync(s => s
+                .SetProperty(o => o.RefundStatus, status));
+        }
+
+        if (changed > 0)
+            await PushRefundChangeAsync(refundId);
     }
-    else
+
+    private async Task PushRefundChangeAsync(string refundId)
     {
-        await query.ExecuteUpdateAsync(s => s
-            .SetProperty(o => o.RefundStatus, status));
+        var order = await _db.Orders
+            .AsNoTracking()
+            .Include(o => o.Items).ThenInclude(oi => oi.MenuItem)
+            .FirstOrDefaultAsync(o => o.RefundId == refundId);
+
+        if (order == null) return;
+
+        try
+        {
+            await _staffHub.Clients.All.SendAsync("StatusUpdated", OrderMapping.ToResponse(order));
+            await _trackingHub.Clients
+                .Group(TrackingHub.GroupName(order.TrackingCode))
+                .SendAsync("OrderStatusChanged", OrderMapping.ToTracking(order));
+        }
+        catch (Exception e)
+        {
+            _logger.LogError(e, "Push failed for refund {RefundId}", refundId);
+        }
     }
-}
 
 
 

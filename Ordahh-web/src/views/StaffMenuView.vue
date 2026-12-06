@@ -45,6 +45,8 @@ function emptyForm() {
         return { name: '', description: '', price: null, categoryId: null, stock: '' }
 }
 
+
+
 // hide archived rows unless asked; keep them grouped by category, then name
 const visibleItems = computed(() => {
         const list = showArchived.value

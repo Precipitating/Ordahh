@@ -96,7 +96,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
 
         var order = await db.Orders.FirstAsync(o => o.Id == orderId);
 
-        Assert.Equal("re_test_refund_123", order.RefundId);
+        Assert.Equal($"re_test_refund-{order.TrackingCode}-1", order.RefundId);
         Assert.NotNull(order.RefundedAt);
     }
 
@@ -131,6 +131,94 @@ public class OrderRefundTests : IClassFixture<TestFactory>
     }
 
     [Fact]
+    public async Task StaffCancelsPaidOrder_WhenGatewayThrows_StillCancels_AndRetryReusesTheSameKey()
+    {
+        var (orderId, sessionId) = await CreatePaidOrderAsync();
+        var staff = await TestHelpers.CreateStaffClientAsync(_factory);
+
+        _factory.Gateway.RefundException = new HttpRequestException("Simulated network failure");
+
+        try
+        {
+            var cancel = await staff.PatchAsJsonAsync(
+                $"/api/orders/{orderId}/status",
+                new { status = OrderStatus.Cancelled });
+
+            Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDBContext>();
+                var order = await db.Orders.FirstAsync(o => o.Id == orderId);
+
+                Assert.Equal(OrderStatus.Cancelled, order.Status);
+                Assert.NotNull(order.PaidAt);
+                Assert.Null(order.RefundId);
+                Assert.Equal(0, order.RefundRetryCount);   // no answer from Stripe, so the key is not burned
+            }
+
+            _factory.Gateway.RefundException = null;
+
+            var retry = await staff.PostAsync($"/api/orders/{orderId}/refund", null);
+            Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDBContext>();
+                var order = await db.Orders.FirstAsync(o => o.Id == orderId);
+
+                Assert.Equal("succeeded", order.RefundStatus);
+
+                var keys = _factory.Gateway.RefundCalls
+                    .Where(c => c.SessionId == sessionId)
+                    .Select(c => c.IdempotencyKey)
+                    .ToList();
+
+                Assert.Equal(2, keys.Count);
+                Assert.All(keys, k => Assert.Equal($"refund-{order.TrackingCode}-1", k));
+            }
+        }
+        finally
+        {
+            _factory.Gateway.RefundException = null;
+        }
+    }
+
+    [Fact]
+    public async Task RefundWebhook_CannotDowngradeASucceededRefund()
+    {
+        var (orderId, _) = await CreatePaidOrderAsync();
+        var staff = await TestHelpers.CreateStaffClientAsync(_factory);
+
+        await staff.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status",
+            new { status = OrderStatus.Cancelled });
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDBContext>();
+        var service = scope.ServiceProvider.GetRequiredService<PaymentService>();
+
+        var before = await db.Orders.AsNoTracking().FirstAsync(o => o.Id == orderId);
+        Assert.Equal("succeeded", before.RefundStatus);
+
+        await service.UpdateRefundStatusAsync(before.RefundId!, "pending");   // a late, out-of-order event
+
+        var after = await db.Orders.AsNoTracking().FirstAsync(o => o.Id == orderId);
+        Assert.Equal("succeeded", after.RefundStatus);
+        Assert.Equal(before.RefundedAt, after.RefundedAt);
+    }
+
+    [Fact]
+    public async Task RefundWebhook_ForARefundNotStoredYet_Throws_SoStripeRetries()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<PaymentService>();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.UpdateRefundStatusAsync("re_not_stored_yet", "succeeded"));
+    }
+
+    [Fact]
     public async Task RetryRefund_AlreadyRefundedOrder_DoesNotRefundAgain()
     {
         // Arrange
@@ -142,6 +230,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
             var order = await db.Orders.FirstAsync(o => o.Id == orderId);
 
             order.RefundId = "re_existing_refund";
+            order.RefundStatus = "succeeded";
             order.RefundedAt = DateTime.UtcNow;
 
             await db.SaveChangesAsync();
@@ -156,7 +245,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
             null);
 
         // Assert
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal(callsBefore, _factory.Gateway.RefundCalls.Count);
     }
 
@@ -204,7 +293,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
             var order = await db.Orders.FirstAsync(o => o.Id == orderId);
 
             Assert.Equal("failed", order.RefundStatus);
-            Assert.Equal("re_test_refund_failed", order.RefundId);
+            Assert.Equal($"re_test_refund-{order.TrackingCode}-1", order.RefundId);
             Assert.Null(order.RefundedAt);
             Assert.Equal(1, order.RefundRetryCount);
         }
@@ -237,7 +326,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
 
         Assert.Equal(OrderStatus.Cancelled, order.Status);
         Assert.NotNull(order.PaidAt);
-        Assert.Equal("re_test_refund_123", order.RefundId);
+        Assert.Equal($"re_test_refund-{order.TrackingCode}-1", order.RefundId);
         Assert.NotNull(order.RefundedAt);
     }
 
@@ -280,7 +369,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
 
         Assert.Equal(OrderStatus.Cancelled, order.Status);
         Assert.NotNull(order.PaidAt);
-        Assert.Equal("re_test_refund_123", order.RefundId);
+        Assert.Equal($"re_test_refund-{order.TrackingCode}-1", order.RefundId);
         Assert.NotNull(order.RefundedAt);
     }
 
@@ -377,7 +466,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
 
         Assert.Equal(OrderStatus.Cancelled, order.Status);
         Assert.NotNull(order.PaidAt);
-        Assert.Equal("re_test_refund_123", order.RefundId);
+        Assert.Equal($"re_test_refund-{order.TrackingCode}-1", order.RefundId);
         Assert.NotNull(order.RefundedAt);
     }
 
@@ -413,7 +502,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
 
             Assert.Equal(OrderStatus.Cancelled, order.Status);
             Assert.NotNull(order.PaidAt);
-            Assert.Equal("re_test_refund_123", order.RefundId);
+            Assert.Equal($"re_test_refund-{order.TrackingCode}-2", order.RefundId);
             Assert.NotNull(order.RefundedAt);
         }
         finally
@@ -446,7 +535,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
                 var order = await db.Orders.FirstAsync(o => o.Id == orderId);
 
                 Assert.Equal("failed", order.RefundStatus);
-                Assert.Equal("re_test_refund_failed", order.RefundId);
+                Assert.Equal($"re_test_refund-{order.TrackingCode}-1", order.RefundId);
                 Assert.Equal(1, order.RefundRetryCount);
             }
 
@@ -466,7 +555,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
                 var order = await db.Orders.FirstAsync(o => o.Id == orderId);
 
                 Assert.Equal("succeeded", order.RefundStatus);
-                Assert.Equal("re_test_refund_123", order.RefundId);
+                Assert.Equal($"re_test_refund-{order.TrackingCode}-2", order.RefundId);
                 Assert.NotNull(order.RefundedAt);
                 Assert.Equal(2, order.RefundRetryCount);
             }

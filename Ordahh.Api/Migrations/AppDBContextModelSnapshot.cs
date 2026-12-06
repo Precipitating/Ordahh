@@ -176,9 +176,6 @@ namespace Ordahh.Api.Migrations
                     b.Property<DateTime?>("PaymentExpiresAt")
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("PaymentIntentId")
-                        .HasColumnType("TEXT");
-
                     b.Property<string>("PaymentRef")
                         .HasColumnType("TEXT");
 

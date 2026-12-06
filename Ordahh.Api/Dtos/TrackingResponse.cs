@@ -13,5 +13,7 @@ public class TrackingResponse
     public string? TableLabel { get; set; }
     public string? PaymentUrl { get; set; }
     public DateTime? PaymentExpiresAt { get; set; }
+    public string? RefundState { get; set; }
+    public DateTime? RefundedAt { get; set; }
     public List<OrderItemResponse> Items { get; set; } = new();
 }

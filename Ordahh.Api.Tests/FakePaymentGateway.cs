@@ -1,15 +1,24 @@
 ﻿using System.Collections.Concurrent;
 using Ordahh.Api.Services;
 
-
 public class FakePaymentGateway : IPaymentGateway
 {
+    private readonly object _refundLock = new();
+
     public ConcurrentBag<string> Created { get; } = new();
     public ConcurrentBag<string> Expired { get; } = new();
 
     public List<(string SessionId, string IdempotencyKey)> RefundCalls { get; } = new();
 
+    // returns a refund with status "failed" (Stripe accepted the call, the refund itself failed)
     public bool ShouldFailRefund { get; set; }
+
+    // makes RefundAsync throw instead (network error, Stripe rejection)
+    public Exception? RefundException { get; set; }
+
+    // the status a successful call reports, e.g. "pending" to test async refunds
+    public string RefundStatusToReturn { get; set; } = "succeeded";
+
     public volatile bool Fail;
 
     public Task<PaymentSession> CreateCheckoutAsync(
@@ -29,19 +38,18 @@ public class FakePaymentGateway : IPaymentGateway
         return Task.CompletedTask;
     }
 
-    public Task<RefundResult> RefundAsync(
-     string sessionId,
-     string idempotencyKey)
+    public Task<RefundResult> RefundAsync(string sessionId, string idempotencyKey)
     {
-        RefundCalls.Add((sessionId, idempotencyKey));
+        lock (_refundLock)
+            RefundCalls.Add((sessionId, idempotencyKey));
 
-        if (ShouldFailRefund)
-        {
-            return Task.FromResult(
-                new RefundResult("re_test_refund_failed", "failed"));
-        }
+        if (RefundException != null)
+            throw RefundException;
 
-        return Task.FromResult(
-            new RefundResult("re_test_refund_123", "succeeded"));
+        var refundId = $"re_test_{idempotencyKey}";
+
+        return Task.FromResult(ShouldFailRefund
+            ? new RefundResult(refundId, "failed")
+            : new RefundResult(refundId, RefundStatusToReturn));
     }
 }
