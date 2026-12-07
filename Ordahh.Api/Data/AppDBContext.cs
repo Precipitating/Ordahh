@@ -13,11 +13,11 @@ public class AppDBContext : DbContext
             new Category { Id = 3, Name = "Drinks" }
         );
 
-        
+
         modelBuilder.Entity<MenuItem>().HasData(
             new MenuItem { Id = 1, Name = "Classic Burger", Description = "Beef patty, lettuce, tomato", Price = 8.99m, CategoryId = 1 },
             new MenuItem { Id = 2, Name = "Cheeseburger", Description = "Classic with cheddar", Price = 9.99m, CategoryId = 1 },
-            new MenuItem { Id = 3, Name = "Fries", Description = "Crispy and salted", Price = 3.99m, CategoryId = 2},
+            new MenuItem { Id = 3, Name = "Fries", Description = "Crispy and salted", Price = 3.99m, CategoryId = 2 },
             new MenuItem { Id = 4, Name = "Onion Rings", Price = 4.49m, CategoryId = 2 },
             new MenuItem { Id = 5, Name = "Cola", Price = 2.49m, CategoryId = 3 },
             new MenuItem { Id = 6, Name = "Lemonade", Price = 2.99m, CategoryId = 3 }
@@ -29,6 +29,9 @@ public class AppDBContext : DbContext
         modelBuilder.Entity<Order>().HasIndex(o => o.TrackingCode).IsUnique();
         modelBuilder.Entity<Order>().HasIndex(o => o.IdempotencyKey).IsUnique();
         modelBuilder.Entity<Order>().HasIndex(o => o.PaymentRef).IsUnique();
+        modelBuilder.Entity<OrderEvent>().HasOne<Order>().WithMany().HasForeignKey(e => e.OrderId);
+        modelBuilder.Entity<OrderEvent>().HasIndex(e => e.OrderId);
+        modelBuilder.Entity<Order>().HasIndex(o => o.CreatedAt);
 
         modelBuilder.Entity<OrderItem>()
             .HasOne(oi => oi.MenuItem)
@@ -44,4 +47,5 @@ public class AppDBContext : DbContext
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
     public DbSet<User> Users => Set<User>();
+    public DbSet<OrderEvent> OrderEvents => Set<OrderEvent>();
 }

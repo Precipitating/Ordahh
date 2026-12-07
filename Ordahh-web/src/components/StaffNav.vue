@@ -14,6 +14,8 @@ function logout() {
         <RouterLink to="/staff">Orders</RouterLink>
         <RouterLink to="/staff/menu">Menu</RouterLink>
         <RouterLink to="/staff/sales">Sales</RouterLink>
+        <RouterLink to="/staff/history">History</RouterLink>
+        <RouterLink to="/staff/attention">Attention</RouterLink>
 
         <button v-if="auth.isLoggedIn" class="logout" @click="logout">Log out</button>
     </nav>

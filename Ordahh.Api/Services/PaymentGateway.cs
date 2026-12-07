@@ -6,6 +6,10 @@ namespace Ordahh.Api.Services;
 public record PaymentLine(string Name, long UnitAmountCents, int Quantity);
 public record PaymentSession(string SessionId, string Url);
 public record RefundResult(string RefundId, string? Status);
+
+// Stripe values: Status is open | complete | expired; PaymentStatus is paid | unpaid | no_payment_required
+public record SessionStatus(string Status, string PaymentStatus);
+
 public interface IPaymentGateway
 {
     Task<PaymentSession> CreateCheckoutAsync(
@@ -16,6 +20,7 @@ public interface IPaymentGateway
 
     Task<RefundResult> RefundAsync(string sessionId, string idempotencyKey);
 
+    Task<SessionStatus> GetSessionAsync(string sessionId);
 }
 
 public class StripePaymentGateway : IPaymentGateway
@@ -70,15 +75,14 @@ public class StripePaymentGateway : IPaymentGateway
         await Client().V1.Checkout.Sessions.ExpireAsync(sessionId);
     }
 
-    public async Task<RefundResult> RefundAsync(string sessionId,string idempotencyKey)
+    public async Task<RefundResult> RefundAsync(string sessionId, string idempotencyKey)
     {
         var client = Client();
 
         var session = await client.V1.Checkout.Sessions.GetAsync(sessionId);
 
         if (string.IsNullOrWhiteSpace(session.PaymentIntentId))
-            throw new InvalidOperationException(
-                "Checkout Session has no PaymentIntent.");
+            throw new InvalidOperationException("Checkout Session has no PaymentIntent.");
 
         var refund = await client.V1.Refunds.CreateAsync(
             new RefundCreateOptions
@@ -94,4 +98,9 @@ public class StripePaymentGateway : IPaymentGateway
         return new RefundResult(refund.Id, refund.Status);
     }
 
+    public async Task<SessionStatus> GetSessionAsync(string sessionId)
+    {
+        var session = await Client().V1.Checkout.Sessions.GetAsync(sessionId);
+        return new SessionStatus(session.Status ?? "", session.PaymentStatus ?? "");
+    }
 }

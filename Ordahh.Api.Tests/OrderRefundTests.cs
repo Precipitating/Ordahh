@@ -69,7 +69,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
 
         var response = await staff.PatchAsJsonAsync(
             $"/api/orders/{orderId}/status",
-            new { status = OrderStatus.Cancelled });
+            new { status = OrderStatus.Cancelled, reason = "KitchenError" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(callsBefore + 1, _factory.Gateway.RefundCalls.Count);
@@ -98,7 +98,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
         Assert.Equal(HttpStatusCode.OK, preparing.StatusCode);
 
         var response = await staff.PatchAsJsonAsync(
-            $"/api/orders/{orderId}/status", new { status = OrderStatus.Cancelled });
+            $"/api/orders/{orderId}/status", new { status = OrderStatus.Cancelled, reason = "KitchenError" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(5, await TestHelpers.GetStockAsync(_factory, itemId));
@@ -116,7 +116,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
 
         var response = await staff.PatchAsJsonAsync(
             $"/api/orders/{orderId}/status",
-            new { status = OrderStatus.Cancelled });
+            new { status = OrderStatus.Cancelled, reason = "KitchenError" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(callsBefore, _factory.Gateway.RefundCalls.Count);
@@ -130,7 +130,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
         var orderId = await TestHelpers.CreateOrderAsync(customer, itemId, 2);
 
         var staff = await TestHelpers.CreateStaffClientAsync(_factory);
-        await staff.PatchAsJsonAsync($"/api/orders/{orderId}/status", new { status = OrderStatus.Cancelled });
+        await staff.PatchAsJsonAsync($"/api/orders/{orderId}/status", new { status = OrderStatus.Cancelled, reason = "KitchenError" });
 
         Assert.Equal(5, await TestHelpers.GetStockAsync(_factory, itemId));
     }
@@ -144,7 +144,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
         await staff.PatchAsJsonAsync($"/api/orders/{orderId}/status", new { status = OrderStatus.Preparing });
         await staff.PatchAsJsonAsync($"/api/orders/{orderId}/status", new { status = OrderStatus.Completed });
 
-        var response = await staff.PatchAsJsonAsync($"/api/orders/{orderId}/status", new { status = OrderStatus.Cancelled });
+        var response = await staff.PatchAsJsonAsync($"/api/orders/{orderId}/status", new { status = OrderStatus.Cancelled, reason = "KitchenError" });
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
@@ -225,7 +225,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
         {
             var cancel = await staff.PatchAsJsonAsync(
                 $"/api/orders/{orderId}/status",
-                new { status = OrderStatus.Cancelled });
+                new { status = OrderStatus.Cancelled, reason = "KitchenError" });
 
             Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
 
@@ -275,7 +275,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
 
         await staff.PatchAsJsonAsync(
             $"/api/orders/{orderId}/status",
-            new { status = OrderStatus.Cancelled });
+            new { status = OrderStatus.Cancelled, reason = "KitchenError" });
 
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDBContext>();
@@ -397,7 +397,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
 
         var response = await staff.PatchAsJsonAsync(
             $"/api/orders/{orderId}/status",
-            new { status = OrderStatus.Cancelled });
+            new { status = OrderStatus.Cancelled, reason = "KitchenError" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(callsBefore + 1, _factory.Gateway.RefundCalls.Count);
@@ -425,7 +425,7 @@ public class OrderRefundTests : IClassFixture<TestFactory>
 
         var response = await staff.PatchAsJsonAsync(
             $"/api/orders/{orderId}/status",
-            new { status = OrderStatus.Cancelled });
+            new { status = OrderStatus.Cancelled, reason = "KitchenError" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(callsBefore, _factory.Gateway.RefundCalls.Count);

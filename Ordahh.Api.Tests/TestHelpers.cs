@@ -1,11 +1,11 @@
-﻿using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text.Json;
-using Microsoft.AspNetCore.Identity;
+﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Ordahh.Api.Data;
 using Ordahh.Api.Models;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
 
 public static class TestHelpers
 {
@@ -31,7 +31,7 @@ public static class TestHelpers
     // Adds a menu item to the database and returns its ID.
     public static async Task<int> AddMenuItemAsync(
         TestFactory factory, string name, decimal price,
-        bool available = true, bool archived = false, int? stock = null,  int categoryId = 1)
+        bool available = true, bool archived = false, int? stock = null, int categoryId = 1)
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDBContext>();
@@ -126,14 +126,9 @@ public static class TestHelpers
         return json.GetProperty("id").GetInt32();
     }
 
-    public static Task<HttpResponseMessage> PatchStatusAsync(HttpClient client, int orderId, object status)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Patch, $"/api/orders/{orderId}/status")
-        {
-            Content = JsonContent.Create(new { status })
-        };
-        return client.SendAsync(request);
-    }
+    public static Task<HttpResponseMessage> PatchStatusAsync(HttpClient staff, int id, object status) =>
+        staff.PatchAsJsonAsync($"/api/orders/{id}/status", new { status, reason = "KitchenError" });
+
 
 
     public static async Task<DateTime?> GetCompletedAtAsync(TestFactory factory, int orderId)

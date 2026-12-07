@@ -8,9 +8,9 @@ using Ordahh.Api.Dtos;
 using Ordahh.Api.Hubs;
 using Ordahh.Api.Models;
 using Ordahh.Api.Services;
+using System.Security.Claims;
 
 namespace Ordahh.Api.Controllers;
-
 
 [ApiController]
 [Route("api/[controller]")]
@@ -23,9 +23,7 @@ public class OrdersController : ControllerBase
     private readonly MenuNotifier _menu;
     private readonly IPaymentGateway _payments;
     private readonly PaymentService _paymentService;
-
     private readonly IConfiguration _config;
-
 
     public OrdersController(
         AppDBContext db,
@@ -35,10 +33,7 @@ public class OrdersController : ControllerBase
         MenuNotifier menu,
         PaymentService paymentService,
         IPaymentGateway payments,
-        IConfiguration config
-        )
-
-
+        IConfiguration config)
     {
         _db = db;
         _hub = hub;
@@ -52,21 +47,28 @@ public class OrdersController : ControllerBase
 
     private static readonly Dictionary<OrderStatus, OrderStatus[]> AllowedMoves = new()
     {
-        [OrderStatus.Received] = [OrderStatus.Preparing, OrderStatus.Cancelled],
-        [OrderStatus.Preparing] = [OrderStatus.Completed, OrderStatus.Cancelled],
+        [OrderStatus.Received] = new[] { OrderStatus.Preparing, OrderStatus.Cancelled },
+        [OrderStatus.Preparing] = new[] { OrderStatus.Completed, OrderStatus.Cancelled },
         [OrderStatus.Completed] = Array.Empty<OrderStatus>(),
         [OrderStatus.Cancelled] = Array.Empty<OrderStatus>(),
         [OrderStatus.PendingPayment] = Array.Empty<OrderStatus>()
     };
 
+    // who is acting, for the audit log
+    private string Actor =>
+        User.Identity?.Name
+        ?? User.FindFirst("name")?.Value
+        ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+        ?? "staff";
+
     private static OrderResponse ToResponse(Order o) => OrderMapping.ToResponse(o);
     private static TrackingResponse ToTracking(Order o) => OrderMapping.ToTracking(o);
 
     private Task<Order?> FindByKeyAsync(string key) =>
-    _db.Orders
-        .AsNoTracking()
-        .Include(o => o.Items).ThenInclude(oi => oi.MenuItem)
-        .FirstOrDefaultAsync(o => o.IdempotencyKey == key);
+        _db.Orders
+            .AsNoTracking()
+            .Include(o => o.Items).ThenInclude(oi => oi.MenuItem)
+            .FirstOrDefaultAsync(o => o.IdempotencyKey == key);
 
     private async Task AbandonAsync(PaymentSession? payment)
     {
@@ -74,7 +76,6 @@ public class OrdersController : ControllerBase
         try { await _payments.ExpireAsync(payment.SessionId); }
         catch (Exception e) { _logger.LogWarning(e, "Could not expire checkout session {SessionId}", payment.SessionId); }
     }
- 
 
     [Authorize(Roles = "Staff")]
     [HttpPatch("{id}/status")]
@@ -82,6 +83,20 @@ public class OrdersController : ControllerBase
     {
         if (!Enum.IsDefined(request.Status))
             return BadRequest("Unknown status.");
+
+        string? reason = null, note = null;
+        if (request.Status == OrderStatus.Cancelled)
+        {
+            reason = request.Reason?.Trim();
+            note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+
+            if (reason == null || !CancelReasons.Labels.ContainsKey(reason))
+                return BadRequest("Choose a reason for the cancellation.");
+            if (reason == CancelReasons.Other && (note == null || note.Length < 3))
+                return BadRequest("Add a short note when the reason is Other.");
+            if (note is { Length: > 300 })
+                return BadRequest("The note can be at most 300 characters.");
+        }
 
         var order = await _db.Orders
             .Include(o => o.Items)
@@ -108,18 +123,24 @@ public class OrdersController : ControllerBase
             if (claimed == 0)
                 return Conflict("This order was already changed by someone else.");   // rolls back
 
-            // Return stock to the menu. If the item was deleted, it will be ignored.
+            // Give the quantities back, only for items whose stock is tracked
             foreach (var line in order.Items)
             {
                 await _db.MenuItems
                     .Where(m => m.Id == line.MenuItemId && m.Stock != null)
                     .ExecuteUpdateAsync(s => s.SetProperty(m => m.Stock, m => m.Stock + line.Quantity));
             }
-          
+
+            var detail = $"{previous} to {OrderStatus.Cancelled}. Reason: {CancelReasons.Labels[reason!]}";
+            if (note != null) detail += $". Note: {note}";
+
+            _db.OrderEvents.Add(OrderEvent.Of(id, OrderEventTypes.StatusChanged, Actor, detail, reason));
+            await _db.SaveChangesAsync();
 
             await tx.CommitAsync();
 
-            await _paymentService.RefundOrderAsync(id);
+            // Refund if the order was paid. Unpaid orders and missing PaymentRef are handled safely.
+            await _paymentService.RefundOrderAsync(id, Actor);
 
             // Refresh so the response has the latest status and refund information
             await _db.Entry(order).ReloadAsync();
@@ -128,9 +149,13 @@ public class OrdersController : ControllerBase
         }
         else
         {
+            var from = order.Status;
             order.Status = request.Status;
             if (request.Status == OrderStatus.Completed)
                 order.CompletedAt = DateTime.UtcNow;
+
+            _db.OrderEvents.Add(OrderEvent.Of(id, OrderEventTypes.StatusChanged, Actor,
+                $"{from} to {request.Status}"));
             await _db.SaveChangesAsync();
         }
 
@@ -175,7 +200,7 @@ public class OrdersController : ControllerBase
         if (!RefundStatuses.CanRetry(order.RefundId, order.RefundStatus))
             return Conflict("A refund has already been submitted or completed.");
 
-        var success = await _paymentService.RefundOrderAsync(id);
+        var success = await _paymentService.RefundOrderAsync(id, Actor);
 
         if (!success)
             return StatusCode(502, "The refund failed. Please try again.");
@@ -204,7 +229,6 @@ public class OrdersController : ControllerBase
 
         return Ok(ToTracking(order));
     }
-
 
     [EnableRateLimiting("orders")]
     [HttpPost]
@@ -247,7 +271,7 @@ public class OrdersController : ControllerBase
             return BadRequest($"Menu items not found: {string.Join(", ", missing)}");
 
         var archived = menuItems
-            .Where(m => m.IsArchived || (m.Category?.IsArchived ?? false))   // drop the category part if you skipped category archiving
+            .Where(m => m.IsArchived || (m.Category?.IsArchived ?? false))
             .Select(m => m.Name)
             .ToList();
         if (archived.Count > 0)
@@ -278,7 +302,7 @@ public class OrdersController : ControllerBase
             TableLabel = request.OrderType == OrderType.DineIn
                 ? request.TableLabel!.Trim().ToUpperInvariant()
                 : null,
-                    CustomerName = string.IsNullOrWhiteSpace(request.CustomerName)
+            CustomerName = string.IsNullOrWhiteSpace(request.CustomerName)
                 ? null
                 : request.CustomerName.Trim()
         };
@@ -355,6 +379,11 @@ public class OrdersController : ControllerBase
         {
             _db.Orders.Add(order);
             await _db.SaveChangesAsync();
+
+            _db.OrderEvents.Add(OrderEvent.Of(order.Id, OrderEventTypes.Created, "customer",
+                order.Status == OrderStatus.PendingPayment ? "Awaiting payment" : null));
+            await _db.SaveChangesAsync();
+
             await tx.CommitAsync();
         }
         catch (DbUpdateException) when (idempotencyKey != null)
@@ -379,7 +408,7 @@ public class OrdersController : ControllerBase
             Status = order.Status,
             Total = order.Total,
             TrackingCode = order.TrackingCode,
-            PaymentUrl = order.PaymentUrl,  
+            PaymentUrl = order.PaymentUrl,
             Items = order.Items.Select(oi => new OrderItemResponse
             {
                 Name = names[oi.MenuItemId],

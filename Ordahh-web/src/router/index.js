@@ -14,6 +14,8 @@ const routes = [
     { path: '/track/:code', component: TrackView },
     { path: '/staff/menu', component: StaffMenuView, meta: { requiresAuth: true } },
     { path: '/staff/sales', component: SalesView, meta: { requiresAuth: true } },
+    { path: '/staff/history', component: () => import('../views/OrderHistoryView.vue'), meta: { requiresAuth: true } },
+    { path: '/staff/attention', component: () => import('../views/AttentionView.vue'), meta: { requiresAuth: true } },
 
 ]
 

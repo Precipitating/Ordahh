@@ -6,6 +6,7 @@ import { API_URL, readError } from '../api'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import StaffNav from '../components/StaffNav.vue'
+import CancelDialog from '../components/CancelDialog.vue'
 import { useApi } from '../composables/useApi'
 
 const orders = ref([])
@@ -16,250 +17,264 @@ const router = useRouter()
 const { authFetch } = useApi()
 
 const connection = new signalR.HubConnectionBuilder()
-        .withUrl(`${API_URL}/hubs/orders`, {
-            accessTokenFactory: () => auth.token
-        })
-        .withAutomaticReconnect()
-        .build()
+            .withUrl(`${API_URL}/hubs/orders`, {
+                accessTokenFactory: () => auth.token
+            })
+            .withAutomaticReconnect()
+            .build()
 
 const showClosed = ref(false)
 const now = ref(Date.now())
 let clockTimer
 
 const rtf = new Intl.RelativeTimeFormat('en', {
-        numeric: 'auto',
-        style: 'short'
+            numeric: 'auto',
+            style: 'short'
 })
 
 const transitions = {
-        Received: ['Preparing', 'Cancelled'],
-        Preparing: ['Completed', 'Cancelled'],
-        Completed: [],
-        Cancelled: [],
+            Received: ['Preparing', 'Cancelled'],
+            Preparing: ['Completed', 'Cancelled'],
+            Completed: [],
+            Cancelled: [],
 }
 
 const updatingId = ref(null)
 const statusError = ref('')
+const cancelTarget = ref(null)
 
 const refundingId = ref(null)
 const refundError = ref('')
 const refundSuccess = ref('')
 
 const actionLabels = {
-        Preparing: 'Start preparing',
-        Completed: 'Complete',
-        Cancelled: 'Cancel',
+            Preparing: 'Start preparing',
+            Completed: 'Complete',
+            Cancelled: 'Cancel',
 }
 
 const columns = [
-        { status: 'Received', title: 'New', closed: false },
-        { status: 'Preparing', title: 'In progress', closed: false },
-        { status: 'Completed', title: 'Completed', closed: true },
-        { status: 'Cancelled', title: 'Cancelled', closed: true },
+            { status: 'Received', title: 'New', closed: false },
+            { status: 'Preparing', title: 'In progress', closed: false },
+            { status: 'Completed', title: 'Completed', closed: true },
+            { status: 'Cancelled', title: 'Cancelled', closed: true },
 ]
 
 // Only show closed columns when checkbox is ticked
 const visibleColumns = computed(() =>
-        columns.filter(c => showClosed.value || !c.closed)
+            columns.filter(c => showClosed.value || !c.closed)
 )
 
 // One bucket of orders per status
 const ordersByStatus = computed(() => {
-        const groups = {}
+            const groups = {}
 
-        for (const c of columns) groups[c.status] = []
+            for (const c of columns) groups[c.status] = []
 
-        for (const o of orders.value) {
-            if (groups[o.status]) groups[o.status].push(o)
-        }
+            for (const o of orders.value) {
+                if (groups[o.status]) groups[o.status].push(o)
+            }
 
-        // Active columns: oldest first; closed: newest first
-        for (const c of columns) {
-            if (!c.closed) groups[c.status].reverse()
-        }
+            // Active columns: oldest first; closed: newest first
+            for (const c of columns) {
+                if (!c.closed) groups[c.status].reverse()
+            }
 
-        return groups
+            return groups
 })
 
 function canRetryRefund(order) {
     return order.status === 'Cancelled' &&
         !!order.paidAt &&
-        !['succeeded', 'pending', 'requires_action'].includes(order.refundStatus)
+        (!order.refundId || ['failed', 'canceled'].includes(order.refundStatus))
 }
 
 // Convert an ISO timestamp into a human-friendly relative time string
 function timeAgo(iso) {
-        const then = new Date(iso)
-        const minutes = Math.floor((now.value - then.getTime()) / 60000)
+            const then = new Date(iso)
+            const minutes = Math.floor((now.value - then.getTime()) / 60000)
 
-        if (minutes < 1) return 'just now'
-        if (minutes < 60) return rtf.format(-minutes, 'minute')
+            if (minutes < 1) return 'just now'
+            if (minutes < 60) return rtf.format(-minutes, 'minute')
 
-        const hours = Math.floor(minutes / 60)
-        if (hours < 24) return rtf.format(-hours, 'hour')
+            const hours = Math.floor(minutes / 60)
+            if (hours < 24) return rtf.format(-hours, 'hour')
 
-        const days = Math.floor(hours / 24)
-        if (days < 7) return rtf.format(-days, 'day')
+            const days = Math.floor(hours / 24)
+            if (days < 7) return rtf.format(-days, 'day')
 
-        const options = { month: 'short', day: 'numeric' }
+            const options = { month: 'short', day: 'numeric' }
 
-        if (then.getFullYear() !== new Date(now.value).getFullYear()) {
-            options.year = 'numeric'
-        }
+            if (then.getFullYear() !== new Date(now.value).getFullYear()) {
+                options.year = 'numeric'
+            }
 
-        return then.toLocaleDateString('en', options)
+            return then.toLocaleDateString('en', options)
 }
 
 onMounted(() => {
-        // Keep relative times current
-        clockTimer = setInterval(() => {
-            now.value = Date.now()
-        }, 30000)
+            // Keep relative times current
+            clockTimer = setInterval(() => {
+                now.value = Date.now()
+            }, 30000)
 
-        connection.onreconnecting(() => {
-            console.log('Reconnecting to SignalR hub...')
-        })
+            connection.onreconnecting(() => {
+                console.log('Reconnecting to SignalR hub...')
+            })
 
-        connection.onreconnected(() => {
-            console.log('Reconnected to SignalR hub')
+            connection.onreconnected(() => {
+                console.log('Reconnected to SignalR hub')
+                fetchSite()
+            })
+
+            connection.onclose(() => {
+                console.log('Disconnected from SignalR hub')
+            })
+
+            connection.on('OrderCreated', (order) => {
+                const exists = orders.value.some(o => o.id === order.id)
+                if (exists) return
+
+                orders.value.unshift(order)
+            })
+
+            connection.on('StatusUpdated', (updated) => {
+                const index = orders.value.findIndex(o => o.id === updated.id)
+
+                if (index !== -1) {
+                    orders.value[index] = updated
+                }
+            })
+
             fetchSite()
-        })
 
-        connection.onclose(() => {
-            console.log('Disconnected from SignalR hub')
-        })
-
-        connection.on('OrderCreated', (order) => {
-            const exists = orders.value.some(o => o.id === order.id)
-            if (exists) return
-
-            orders.value.unshift(order)
-        })
-
-        connection.on('StatusUpdated', (updated) => {
-            const index = orders.value.findIndex(o => o.id === updated.id)
-
-            if (index !== -1) {
-                orders.value[index] = updated
-            }
-        })
-
-        fetchSite()
-
-        connection.start()
-            .then(() => console.log('Connected to SignalR hub'))
-            .catch(err => console.error('Error connecting to SignalR hub:', err))
+            connection.start()
+                .then(() => console.log('Connected to SignalR hub'))
+                .catch(err => console.error('Error connecting to SignalR hub:', err))
 })
 
 onUnmounted(() => {
-        clearInterval(clockTimer)
-        connection.stop()
+            clearInterval(clockTimer)
+            connection.stop()
 })
 
 // Fetch orders from the server
 async function fetchSite() {
-        try {
-            const response = await authFetch('/api/orders')
+            try {
+                const response = await authFetch('/api/orders')
 
-            if (!response.ok) {
-                throw new Error(`Server returned ${response.status}`)
+                if (!response.ok) {
+                    throw new Error(`Server returned ${response.status}`)
+                }
+
+                orders.value = await response.json()
+                error.value = ''
+            } catch (e) {
+                if (e.message !== 'Session expired') {
+                    error.value = 'Could not load orders.'
+                }
+
+                console.error(e)
+            } finally {
+                loading.value = false
             }
-
-            orders.value = await response.json()
-            error.value = ''
-        } catch (e) {
-            if (e.message !== 'Session expired') {
-                error.value = 'Could not load orders.'
-            }
-
-            console.error(e)
-        } finally {
-            loading.value = false
-        }
 }
 
-async function changeStatus(order, newStatus) {
-        if (updatingId.value !== null) return
-
-        if (
-            newStatus === 'Cancelled' &&
-            !confirm(
-                order.status === 'Preparing'
-                    ? `Order #${order.id} is already being prepared. Cancel it anyway?`
-                    : `Cancel order #${order.id}?`
-            )
-        ) return
-
-        updatingId.value = order.id
-        statusError.value = ''
-
-        try {
-            const response = await authFetch(`/api/orders/${order.id}/status`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status: newStatus }),
-            })
-
-            if (!response.ok) {
-                statusError.value = await readError(
-                    response,
-                    'Could not update the order.'
-                )
+// Cancelling opens the dialog (a reason is required); other moves go straight through
+function changeStatus(order, newStatus) {
+            if (newStatus === 'Cancelled') {
+                statusError.value = ''
+                cancelTarget.value = order
                 return
             }
 
-            const updated = await response.json()
-            const index = orders.value.findIndex(o => o.id === updated.id)
+            sendStatus(order, newStatus)
+}
 
-            if (index !== -1) {
-                orders.value[index] = updated
-            }
-        } catch (e) {
-            if (e.message !== 'Session expired') {
-                statusError.value = 'Could not reach the server.'
-            }
+async function confirmCancel({ reason, note }) {
+            const order = cancelTarget.value
+            if (!order) return
 
-            console.error(e)
-        } finally {
-            updatingId.value = null
-        }
+            const ok = await sendStatus(order, 'Cancelled', { reason, note })
+            if (ok) cancelTarget.value = null
+}
+
+async function sendStatus(order, newStatus, extra = {}) {
+            if (updatingId.value !== null) return false
+
+            updatingId.value = order.id
+            statusError.value = ''
+
+            try {
+                const response = await authFetch(`/api/orders/${order.id}/status`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status: newStatus, ...extra }),
+                })
+
+                if (!response.ok) {
+                    statusError.value = await readError(
+                        response,
+                        'Could not update the order.'
+                    )
+                    return false
+                }
+
+                const updated = await response.json()
+                const index = orders.value.findIndex(o => o.id === updated.id)
+
+                if (index !== -1) {
+                    orders.value[index] = updated
+                }
+
+                return true
+            } catch (e) {
+                if (e.message !== 'Session expired') {
+                    statusError.value = 'Could not reach the server.'
+                }
+
+                console.error(e)
+                return false
+            } finally {
+                updatingId.value = null
+            }
 }
 
 // Retry a failed Stripe refund
 async function retryRefund(order) {
-        if (refundingId.value !== null) return
+            if (refundingId.value !== null) return
 
-        if (!confirm(`Retry the refund for order #${order.id}?`)) return
+            if (!confirm(`Retry the refund for order #${order.id}?`)) return
 
-        refundingId.value = order.id
-        refundError.value = ''
-        refundSuccess.value = ''
+            refundingId.value = order.id
+            refundError.value = ''
+            refundSuccess.value = ''
 
-        try {
-            const response = await authFetch(`/api/orders/${order.id}/refund`, {
-                method: 'POST'
-            })
+            try {
+                const response = await authFetch(`/api/orders/${order.id}/refund`, {
+                    method: 'POST'
+                })
 
-            if (!response.ok) {
-                refundError.value = await readError(
-                    response,
-                    'Could not retry the refund.'
-                )
-                return
+                if (!response.ok) {
+                    refundError.value = await readError(
+                        response,
+                        'Could not retry the refund.'
+                    )
+                    return
+                }
+
+                refundSuccess.value = `Refund retry submitted for order #${order.id}.`
+
+                await fetchSite()
+            } catch (e) {
+                if (e.message !== 'Session expired') {
+                    refundError.value = 'Could not reach the server.'
+                }
+
+                console.error(e)
+            } finally {
+                refundingId.value = null
             }
-
-            refundSuccess.value = `Refund retry submitted for order #${order.id}.`
-
-            await fetchSite()
-        } catch (e) {
-            if (e.message !== 'Session expired') {
-                refundError.value = 'Could not reach the server.'
-            }
-
-            console.error(e)
-        } finally {
-            refundingId.value = null
-        }
 }
 </script>
 
@@ -352,7 +367,7 @@ async function retryRefund(order) {
                             <strong>Refund status:</strong>
 
                             <span :class="`refund-${order.refundStatus || 'none'}`">
-                                {{ order.refundStatus || 'Not submitted' }}
+                                {{ order.refundStatus || (order.refundId ? 'Unknown' : 'Not submitted') }}
                             </span>
                         </p>
 
@@ -389,6 +404,13 @@ async function retryRefund(order) {
                 </section>
             </section>
         </div>
+
+        <CancelDialog v-if="cancelTarget"
+                      :order="cancelTarget"
+                      :busy="updatingId !== null"
+                      :error="statusError"
+                      @confirm="confirmCancel"
+                      @close="cancelTarget = null" />
     </main>
 </template>
 

@@ -115,7 +115,7 @@ builder.Services
 builder.Services.AddScoped<PaymentService>();
 builder.Services.AddSingleton<MenuNotifier>();
 builder.Services.AddSingleton<IPaymentGateway, StripePaymentGateway>();
-
+builder.Services.AddHostedService<PaymentReconciler>();
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
@@ -164,7 +164,7 @@ app.MapHub<MenuHub>("/hubs/menu");
 
 app.Run();
 
-public partial class  Program 
+public partial class Program
 {
-    
+
 }

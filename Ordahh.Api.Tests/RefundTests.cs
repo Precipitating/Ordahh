@@ -1,11 +1,11 @@
-using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Ordahh.Api.Data;
 using Ordahh.Api.Models;
 using Ordahh.Api.Services;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 
 static class RefundTestHelpers
 {
@@ -43,7 +43,7 @@ static class RefundTestHelpers
     public static Task<HttpResponseMessage> CancelAsync(HttpClient staff, int id) =>
         staff.SendAsync(new HttpRequestMessage(HttpMethod.Patch, $"/api/orders/{id}/status")
         {
-            Content = JsonContent.Create(new { status = "Cancelled" })
+            Content = JsonContent.Create(new { status = "Cancelled", reason = "KitchenError" })
         });
 
     public static Task<HttpResponseMessage> RetryRefundAsync(HttpClient staff, int id) =>

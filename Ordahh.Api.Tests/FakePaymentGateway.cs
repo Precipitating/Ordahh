@@ -1,5 +1,5 @@
-﻿using System.Collections.Concurrent;
-using Ordahh.Api.Services;
+﻿using Ordahh.Api.Services;
+using System.Collections.Concurrent;
 
 public class FakePaymentGateway : IPaymentGateway
 {
@@ -19,6 +19,12 @@ public class FakePaymentGateway : IPaymentGateway
     // the status a successful call reports, e.g. "pending" to test async refunds
     public string RefundStatusToReturn { get; set; } = "succeeded";
 
+    // what Stripe reports for a session; a session nobody set up looks open and unpaid
+    public ConcurrentDictionary<string, SessionStatus> Sessions { get; } = new();
+
+    // makes GetSessionAsync throw, to simulate Stripe being unreachable
+    public Exception? SessionLookupException { get; set; }
+
     public volatile bool Fail;
 
     public Task<PaymentSession> CreateCheckoutAsync(
@@ -35,6 +41,7 @@ public class FakePaymentGateway : IPaymentGateway
     public Task ExpireAsync(string sessionId)
     {
         Expired.Add(sessionId);
+        Sessions[sessionId] = new SessionStatus("expired", "unpaid");
         return Task.CompletedTask;
     }
 
@@ -46,10 +53,22 @@ public class FakePaymentGateway : IPaymentGateway
         if (RefundException != null)
             throw RefundException;
 
+        // derived from the key, like Stripe: the same key returns the same refund
         var refundId = $"re_test_{idempotencyKey}";
 
         return Task.FromResult(ShouldFailRefund
             ? new RefundResult(refundId, "failed")
             : new RefundResult(refundId, RefundStatusToReturn));
+    }
+
+    public Task<SessionStatus> GetSessionAsync(string sessionId)
+    {
+        if (SessionLookupException != null)
+            throw SessionLookupException;
+
+        return Task.FromResult(
+            Sessions.TryGetValue(sessionId, out var status)
+                ? status
+                : new SessionStatus("open", "unpaid"));
     }
 }
