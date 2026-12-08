@@ -1,4 +1,5 @@
 namespace Ordahh.Api.Dtos;
+
 using global::Ordahh.Api.Models;
 using System.ComponentModel.DataAnnotations;
 using System.Text.RegularExpressions;
@@ -17,7 +18,7 @@ public class CreateOrderRequest : IValidatableObject
     [MaxLength(10, ErrorMessage = "Table can be at most 10 characters.")]
     public string? TableLabel { get; set; }
 
-    [MaxLength(40, ErrorMessage = "Name can be at most 40 characters.")]
+    [MaxLength(60, ErrorMessage = "Name can be at most 60 characters.")]
     public string? CustomerName { get; set; }
 
     private static readonly Regex TablePattern = new(@"^[A-Za-z0-9][A-Za-z0-9 \-]*$");
@@ -34,7 +35,7 @@ public class CreateOrderRequest : IValidatableObject
                 yield return new ValidationResult("Choose your table.", [nameof(TableLabel)]);
             else if (!TablePattern.IsMatch(table))
                 yield return new ValidationResult(
-                    "Table can only contain letters, numbers, spaces and dashes.",[nameof(TableLabel)]);
+                    "Table can only contain letters, numbers, spaces and dashes.", [nameof(TableLabel)]);
         }
 
         if (OrderType == Models.OrderType.Takeaway && string.IsNullOrEmpty(name))

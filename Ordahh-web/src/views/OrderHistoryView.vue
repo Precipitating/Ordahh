@@ -10,10 +10,13 @@ const { authFetch } = useApi()
 const filters = reactive({ search: '', status: '', from: '', to: '', paid: '', refund: '' })
 const page = ref(1)
 const pageSize = 25
+const exportLimit = 10000
 const result = ref({ items: [], total: 0 })
 const loading = ref(true)
 const error = ref('')
 const selectedId = ref(null)
+const exporting = ref(false)
+const exportError = ref('')
 let seq = 0
 let timer
 
@@ -22,17 +25,20 @@ const totalPages = computed(() => Math.max(1, Math.ceil(result.value.total / pag
 const money = (n) => `$${Number(n).toFixed(2)}`
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString() : '-')
 
-
+function filterParams() {
+        const params = new URLSearchParams()
+        for (const [key, value] of Object.entries(filters)) {
+            if (value !== '') params.set(key, value)
+        }
+        return params
+}
 
 async function load() {
         const mine = ++seq
         loading.value = true
         error.value = ''
 
-        const params = new URLSearchParams()
-        for (const [key, value] of Object.entries(filters)) {
-            if (value !== '') params.set(key, value)
-        }
+        const params = filterParams()
         params.set('page', page.value)
         params.set('pageSize', pageSize)
 
@@ -53,6 +59,38 @@ async function load() {
             console.error(e)
         } finally {
             if (mine === seq) loading.value = false
+        }
+}
+
+// downloads the current filters as an Excel file (the request needs the login header, so a plain link won't do)
+async function exportXlsx() {
+        if (exporting.value) return
+
+        exporting.value = true
+        exportError.value = ''
+
+        try {
+            const response = await authFetch(`/api/staff/orders/export?${filterParams()}`)
+
+            if (!response.ok) {
+                exportError.value = await readError(response, 'Could not export the orders.')
+                return
+            }
+
+            const blob = await response.blob()
+            const url = URL.createObjectURL(blob)
+            const link = document.createElement('a')
+            link.href = url
+            link.download = `orders-${new Date().toLocaleDateString('en-CA')}.xlsx`
+            document.body.appendChild(link)
+            link.click()
+            link.remove()
+            URL.revokeObjectURL(url)
+        } catch (e) {
+            if (e.message !== 'Session expired') exportError.value = 'Could not reach the server.'
+            console.error(e)
+        } finally {
+            exporting.value = false
         }
 }
 
@@ -111,7 +149,15 @@ onMounted(load)
             <label>From <input type="date" v-model="filters.from" /></label>
             <label>To <input type="date" v-model="filters.to" /></label>
             <button @click="clearFilters">Clear</button>
+            <button :disabled="exporting || result.total === 0" @click="exportXlsx">
+                {{ exporting ? 'Exporting...' : 'Export Excel' }}
+            </button>
         </div>
+
+        <p v-if="exportError" class="error">{{ exportError }}</p>
+        <p v-if="result.total > exportLimit" class="note">
+            The export includes the newest {{ exportLimit }} of these {{ result.total }} orders. Narrow the dates to get the rest.
+        </p>
 
         <div class="layout" :class="{ split: selectedId !== null }">
             <section>
@@ -232,6 +278,11 @@ onMounted(load)
         display: block;
         color: #666;
         font-size: 0.85rem;
+    }
+
+    .note {
+        color: #666;
+        font-size: 0.9rem;
     }
 
     .bad {

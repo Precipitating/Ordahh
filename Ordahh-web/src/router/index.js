@@ -16,6 +16,7 @@ const routes = [
     { path: '/staff/sales', component: SalesView, meta: { requiresAuth: true } },
     { path: '/staff/history', component: () => import('../views/OrderHistoryView.vue'), meta: { requiresAuth: true } },
     { path: '/staff/attention', component: () => import('../views/AttentionView.vue'), meta: { requiresAuth: true } },
+    { path: '/staff/reports', component: () => import('../views/ReportsView.vue'), meta: { requiresAuth: true } },
 
 ]
 

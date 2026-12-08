@@ -60,7 +60,10 @@ public class ReconcileTests : IClassFixture<OnlineOnlyFactory>
     public async Task APaidSession_ConfirmsTheOrder()
     {
         var (id, session) = await PlaceOnlineOrderAsync();
-        _factory.Gateway.Sessions[session] = new SessionStatus("complete", "paid");
+        _factory.Gateway.Sessions[session] = new
+
+
+            ("complete", "paid");
 
         var outcome = await ReconcileAsync(session);
         var order = await GetOrderAsync(id);

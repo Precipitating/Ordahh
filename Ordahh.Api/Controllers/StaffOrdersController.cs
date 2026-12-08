@@ -1,3 +1,4 @@
+using ClosedXML.Excel;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -6,7 +7,9 @@ using Ordahh.Api.Dtos;
 using Ordahh.Api.Models;
 using Ordahh.Api.Services;
 using System.Linq.Expressions;
+using System.Security.Claims;
 using System.Text.RegularExpressions;
+
 namespace Ordahh.Api.Controllers;
 
 public class OrderHistoryQuery
@@ -26,13 +29,14 @@ public class OrderHistoryQuery
 [Route("api/staff")]
 public class StaffOrdersController : ControllerBase
 {
+    private const int MaxExportRows = 10000;
+
     private static readonly Regex GuidPattern =
         new(@"[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}", RegexOptions.Compiled);
 
     // One definition of "needs a refund", matching RefundStatuses.CanRetry:
     // paid and cancelled, and either no refund exists yet or the last one failed or was cancelled.
-    // An order that already has a RefundId in any other state is NOT listed, because a retry
-    // would be refused. Keep this expression and NeedsRefundNow identical.
+    // Keep this expression and NeedsRefundNow identical.
     private static readonly Expression<Func<Order, bool>> NeedsRefundExpr = o =>
         o.Status == OrderStatus.Cancelled &&
         o.PaidAt != null &&
@@ -49,14 +53,23 @@ public class StaffOrdersController : ControllerBase
 
     private readonly AppDBContext _db;
     private readonly PaymentService _payments;
+    private readonly ILogger<StaffOrdersController> _logger;
 
-    public StaffOrdersController(AppDBContext db, PaymentService payments)
+    public StaffOrdersController(
+        AppDBContext db,
+        PaymentService payments,
+        ILogger<StaffOrdersController> logger)
     {
         _db = db;
         _payments = payments;
+        _logger = logger;
     }
 
-
+    private string Actor =>
+        User.Identity?.Name
+        ?? User.FindFirst("name")?.Value
+        ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+        ?? "staff";
 
     private static DateTime Utc(DateTime d) => DateTime.SpecifyKind(d, DateTimeKind.Utc);
     private static DateTime? Utc(DateTime? d) => d.HasValue ? Utc(d.Value) : null;
@@ -65,30 +78,9 @@ public class StaffOrdersController : ControllerBase
     private static string Like(string s) =>
         "%" + s.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
 
-
-    [HttpPost("orders/{id:int}/reconcile")]
-    public async Task<IActionResult> Reconcile(int id)
+    // the filters shared by the list and the Excel export
+    private static IQueryable<Order> ApplyFilters(IQueryable<Order> query, OrderHistoryQuery q)
     {
-        var order = await _db.Orders.AsNoTracking()
-            .Where(o => o.Id == id)
-            .Select(o => new { o.Status, o.PaymentRef })
-            .FirstOrDefaultAsync();
-
-        if (order == null) return NotFound();
-
-        if (order.Status != OrderStatus.PendingPayment || string.IsNullOrWhiteSpace(order.PaymentRef))
-            return Conflict("This order is not waiting for a payment.");
-
-        var outcome = await _payments.ReconcileAsync(order.PaymentRef);
-
-        return Ok(new { outcome = outcome.ToString() });
-    }
-
-    [HttpGet("orders")]
-    public async Task<IActionResult> History([FromQuery] OrderHistoryQuery q)
-    {
-        IQueryable<Order> query = _db.Orders.AsNoTracking();
-
         if (q.Status is { } status)
             query = query.Where(o => o.Status == status);
 
@@ -150,6 +142,14 @@ public class StaffOrdersController : ControllerBase
             }
         }
 
+        return query;
+    }
+
+    [HttpGet("orders")]
+    public async Task<IActionResult> History([FromQuery] OrderHistoryQuery q)
+    {
+        var query = ApplyFilters(_db.Orders.AsNoTracking(), q);
+
         var total = await query.CountAsync();
         var page = Math.Max(1, q.Page);
         var size = Math.Clamp(q.PageSize, 5, 100);
@@ -157,6 +157,162 @@ public class StaffOrdersController : ControllerBase
         var items = await SummariesAsync(query, (page - 1) * size, size);
 
         return Ok(new PagedResult<OrderSummaryDto>(items, total, page, size));
+    }
+
+    [HttpGet("orders/export")]
+    public async Task<IActionResult> Export([FromQuery] OrderHistoryQuery q)
+    {
+        var query = ApplyFilters(_db.Orders.AsNoTracking(), q);
+
+        var rows = await query
+            .OrderBy(o => o.CreatedAt).ThenBy(o => o.Id)
+            .Take(MaxExportRows)
+            .Select(o => new
+            {
+                o.Id,
+                o.CreatedAt,
+                o.OrderType,
+                o.TableLabel,
+                o.CustomerName,
+                o.Status,
+                o.PaidAt,
+                o.Total,
+                o.RefundStatus,
+                o.RefundedAt,
+                o.PaymentRef,
+                o.RefundId,
+                ItemCount = o.Items.Sum(i => i.Quantity)
+            })
+            .ToListAsync();
+
+        using var workbook = new XLWorkbook();
+        var worksheet = workbook.Worksheets.Add("Orders");
+
+        // Headers
+        var headers = new[]
+        {
+        "Order", "Placed (UTC)", "Type", "Table", "Customer", "Status",
+        "Paid (UTC)", "Total", "Refund", "Refunded (UTC)", "Items",
+        "Stripe Session", "Refund ID"
+    };
+
+        for (var i = 0; i < headers.Length; i++)
+            worksheet.Cell(1, i + 1).Value = headers[i];
+
+        // Data
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var r = rows[i];
+            var row = i + 2;
+
+            worksheet.Cell(row, 1).Value = r.Id;
+            worksheet.Cell(row, 2).Value = r.CreatedAt;
+            worksheet.Cell(row, 3).Value = r.OrderType.ToString();
+            worksheet.Cell(row, 4).Value = r.TableLabel ?? "";
+            worksheet.Cell(row, 5).Value = r.CustomerName ?? "";
+            worksheet.Cell(row, 6).Value = r.Status.ToString();
+
+            if (r.PaidAt.HasValue)
+                worksheet.Cell(row, 7).Value = r.PaidAt.Value;
+
+            worksheet.Cell(row, 8).Value = r.Total;
+
+            worksheet.Cell(row, 9).Value = r.RefundStatus?.ToString() ?? "";
+
+            if (r.RefundedAt.HasValue)
+                worksheet.Cell(row, 10).Value = r.RefundedAt.Value;
+
+            worksheet.Cell(row, 11).Value = r.ItemCount;
+            worksheet.Cell(row, 12).Value = r.PaymentRef ?? "";
+            worksheet.Cell(row, 13).Value = r.RefundId ?? "";
+        }
+
+        var lastRow = rows.Count + 1;
+        var lastColumn = headers.Length;
+
+
+        // Header styling
+        var header = worksheet.Range(1, 1, 1, lastColumn);
+
+        header.Style.Font.Bold = true;
+        header.Style.Font.FontSize = 12;
+        header.Style.Font.FontColor = XLColor.White;
+        header.Style.Fill.BackgroundColor = XLColor.FromHtml("#172B4D");
+        header.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+        header.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+
+        // Date and number formatting
+        worksheet.Column(2).Style.DateFormat.Format = "dd MMM yyyy, hh:mm";
+        worksheet.Column(7).Style.DateFormat.Format = "dd MMM yyyy, hh:mm";
+        worksheet.Column(10).Style.DateFormat.Format = "dd MMM yyyy, hh:mm";
+        worksheet.Column(8).Style.NumberFormat.Format = "#,##0.00";
+
+        // Data row styling
+        for (var row = 2; row <= lastRow; row++)
+        {
+            var range = worksheet.Range(row, 1, row, lastColumn);
+
+            range.Style.Font.FontSize = 11;
+            range.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+            range.Style.Border.BottomBorder = XLBorderStyleValues.Hair;
+            range.Style.Border.BottomBorderColor = XLColor.FromHtml("#D9E1EA");
+
+            if (row % 2 == 0)
+                range.Style.Fill.BackgroundColor = XLColor.FromHtml("#F1F5F9");
+
+            // Emphasise order ID and total
+            worksheet.Cell(row, 1).Style.Font.Bold = true;
+            worksheet.Cell(row, 8).Style.Font.Bold = true;
+
+
+            // Highlight totals
+            worksheet.Cell(row, 8).Style.Font.FontColor = XLColor.FromHtml("#14532D");
+        }
+
+        // Column widths
+        worksheet.Column(1).Width = 12;
+        worksheet.Column(2).Width = 23;
+        worksheet.Column(3).Width = 16;
+        worksheet.Column(4).Width = 16;
+        worksheet.Column(5).Width = 24;
+        worksheet.Column(6).Width = 18;
+        worksheet.Column(7).Width = 23;
+        worksheet.Column(8).Width = 16;
+        worksheet.Column(9).Width = 16;
+        worksheet.Column(10).Width = 23;
+        worksheet.Column(11).Width = 12;
+        worksheet.Column(12).Width = 34;
+        worksheet.Column(13).Width = 34;
+
+        // Row spacing
+        worksheet.Row(1).Height = 32;
+
+        for (var row = 2; row <= lastRow; row++)
+            worksheet.Row(row).Height = 25;
+
+        // Layout
+        worksheet.SheetView.FreezeRows(1);
+        worksheet.Range(1, 1, lastRow, lastColumn).SetAutoFilter();
+
+        // Centre all cells horizontally and vertically
+        worksheet.Range(1, 1, lastRow, lastColumn).Style.Alignment.Horizontal =
+            XLAlignmentHorizontalValues.Center;
+
+        worksheet.Range(1, 1, lastRow, lastColumn).Style.Alignment.Vertical =
+            XLAlignmentVerticalValues.Center;
+
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+
+        _logger.LogInformation(
+            "{Actor} exported {Count} orders to Excel",
+            Actor,
+            rows.Count);
+
+        return File(
+            stream.ToArray(),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            $"orders-{DateTime.UtcNow:yyyy-MM-dd}.xlsx");
     }
 
     [HttpGet("orders/{id:int}")]
@@ -243,6 +399,24 @@ public class StaffOrdersController : ControllerBase
             o.PaymentExpiresAt < staleCutoff), 0, 100);
 
         return Ok(new AttentionDto(needsRefund, inFlight, stale));
+    }
+
+    [HttpPost("orders/{id:int}/reconcile")]
+    public async Task<IActionResult> Reconcile(int id)
+    {
+        var order = await _db.Orders.AsNoTracking()
+            .Where(o => o.Id == id)
+            .Select(o => new { o.Status, o.PaymentRef })
+            .FirstOrDefaultAsync();
+
+        if (order == null) return NotFound();
+
+        if (order.Status != OrderStatus.PendingPayment || string.IsNullOrWhiteSpace(order.PaymentRef))
+            return Conflict("This order is not waiting for a payment.");
+
+        var outcome = await _payments.ReconcileAsync(order.PaymentRef);
+
+        return Ok(new { outcome = outcome.ToString() });
     }
 
     private static async Task<List<OrderSummaryDto>> SummariesAsync(IQueryable<Order> query, int skip, int take)

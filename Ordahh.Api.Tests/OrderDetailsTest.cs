@@ -110,9 +110,10 @@ public class OrderDetailsTests : IClassFixture<TestFactory>
     }
 
     [Fact]
-    public async Task ANameOverFortyCharacters_Returns400()
+    public async Task ANameOverSixtyCharacters_Returns400()
     {
-        var response = await Place(_factory.CreateClient(), "Takeaway", name: new string('x', 41));
+
+        var response = await Place(_factory.CreateClient(), "Takeaway", name: new string('x', 61));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
