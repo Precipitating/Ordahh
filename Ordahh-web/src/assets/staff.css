@@ -1,0 +1,566 @@
+/* Staff pages only. Every rule is under .staff, so customer pages are unaffected. */
+
+body:has(.staff) {
+    background: #f7f5f2;
+}
+
+.staff {
+    --bg: #f7f5f2;
+    --surface: #ffffff;
+    --surface-2: #faf9f7;
+    --border: #e7e2da;
+    --border-strong: #d6cfc4;
+    --text: #1f2328;
+    --text-muted: #6b6560;
+    --accent: #c2410c;
+    --accent-hover: #9a3412;
+    --accent-soft: #ffedd5;
+    --accent-ring: rgba(194, 65, 12, 0.3);
+    --success: #15803d;
+    --success-soft: #dcfce7;
+    --danger: #b91c1c;
+    --danger-soft: #fee2e2;
+    --warning: #b45309;
+    --warning-soft: #fef3c7;
+    --info: #1d4ed8;
+    --info-soft: #dbeafe;
+    --radius-sm: 6px;
+    --radius: 10px;
+    --radius-lg: 14px;
+    --shadow-sm: 0 1px 2px rgba(31, 35, 40, 0.06);
+    --shadow: 0 6px 20px rgba(31, 35, 40, 0.1);
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.5rem;
+    --space-6: 2rem;
+    --space-7: 3rem;
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: var(--space-5) var(--space-4) var(--space-7);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+}
+
+    .staff *, .staff *::before, .staff *::after {
+        box-sizing: border-box;
+    }
+
+    /* ---------- type ---------- */
+    .staff h1, .staff h2, .staff h3, .staff h4 {
+        margin: 0 0 var(--space-3);
+        line-height: 1.2;
+        letter-spacing: -0.01em;
+    }
+
+    .staff h1 {
+        font-size: 1.75rem;
+        font-weight: 700;
+    }
+
+    .staff h2 {
+        font-size: 1.25rem;
+        font-weight: 650;
+    }
+
+    .staff h3 {
+        font-size: 1.05rem;
+        font-weight: 650;
+    }
+
+    .staff p {
+        margin: 0 0 var(--space-3);
+    }
+
+    .staff a {
+        color: var(--accent);
+        text-underline-offset: 2px;
+    }
+
+        .staff a:hover {
+            color: var(--accent-hover);
+        }
+
+    .staff :focus-visible {
+        outline: 3px solid var(--accent-ring);
+        outline-offset: 2px;
+    }
+
+    /* ---------- navigation (styles whatever <nav> the page renders) ---------- */
+    .staff nav {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-1);
+        margin-bottom: var(--space-5);
+        padding: var(--space-2) var(--space-3);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-sm);
+    }
+
+        .staff nav a {
+            padding: 0.45rem 0.8rem;
+            border-radius: var(--radius-sm);
+            color: var(--text-muted);
+            font-size: 0.95rem;
+            font-weight: 600;
+            text-decoration: none;
+        }
+
+            .staff nav a:hover {
+                background: var(--surface-2);
+                color: var(--text);
+            }
+
+            .staff nav a.router-link-exact-active {
+                background: var(--accent-soft);
+                color: var(--accent-hover);
+            }
+
+    /* ---------- buttons ---------- */
+    .staff button, .staff .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.4rem;
+        min-height: 40px;
+        padding: 0.5rem 1rem;
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+        font-size: 0.95rem;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+        transition: background 0.12s, border-color 0.12s, transform 0.05s;
+    }
+
+        .staff button:hover:not(:disabled), .staff .btn:hover {
+            background: var(--surface-2);
+            border-color: var(--text-muted);
+            color: var(--text);
+        }
+
+        .staff button:active:not(:disabled), .staff .btn:active {
+            transform: translateY(1px);
+        }
+
+        .staff button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+    .staff .btn-primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+    }
+
+        .staff .btn-primary:hover:not(:disabled) {
+            background: var(--accent-hover);
+            border-color: var(--accent-hover);
+            color: #fff;
+        }
+
+    .staff .btn-success {
+        background: var(--success);
+        border-color: var(--success);
+        color: #fff;
+    }
+
+        .staff .btn-success:hover:not(:disabled) {
+            background: #166534;
+            border-color: #166534;
+            color: #fff;
+        }
+
+    .staff .btn-danger {
+        background: var(--danger);
+        border-color: var(--danger);
+        color: #fff;
+    }
+
+        .staff .btn-danger:hover:not(:disabled) {
+            background: #991b1b;
+            border-color: #991b1b;
+            color: #fff;
+        }
+
+    .staff .btn-danger-outline {
+        background: transparent;
+        border-color: var(--danger);
+        color: var(--danger);
+    }
+
+        .staff .btn-danger-outline:hover:not(:disabled) {
+            background: var(--danger-soft);
+            border-color: var(--danger);
+            color: var(--danger);
+        }
+
+    .staff .btn-ghost {
+        background: transparent;
+        border-color: transparent;
+        color: var(--text-muted);
+    }
+
+        .staff .btn-ghost:hover:not(:disabled) {
+            background: var(--surface-2);
+            border-color: transparent;
+            color: var(--text);
+        }
+
+    .staff .btn-link {
+        min-height: 0;
+        padding: 0;
+        border: none;
+        background: none;
+        color: var(--accent);
+        text-decoration: underline;
+    }
+
+        .staff .btn-link:hover:not(:disabled) {
+            background: none;
+            border: none;
+            color: var(--accent-hover);
+        }
+
+    .staff .btn-sm {
+        min-height: 32px;
+        padding: 0.25rem 0.7rem;
+        font-size: 0.85rem;
+    }
+
+    .staff .btn-lg {
+        min-height: 48px;
+        padding: 0.6rem 1.4rem;
+        font-size: 1rem;
+    }
+
+    /* ---------- form controls ---------- */
+    .staff input:not([type="checkbox"]):not([type="radio"]), .staff select, .staff textarea {
+        min-height: 40px;
+        padding: 0.45rem 0.7rem;
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+    }
+
+    .staff textarea {
+        min-height: 0;
+        resize: vertical;
+    }
+
+        .staff input:not([type="checkbox"]):not([type="radio"]):focus, .staff select:focus, .staff textarea:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-ring);
+        }
+
+    .staff input[type="checkbox"], .staff input[type="radio"] {
+        width: 1.05rem;
+        height: 1.05rem;
+        accent-color: var(--accent);
+    }
+
+    .staff ::placeholder {
+        color: #9a948d;
+    }
+
+    .staff .field {
+        display: grid;
+        gap: 0.25rem;
+        color: var(--text-muted);
+        font-size: 0.8rem;
+        font-weight: 600;
+    }
+
+    .staff .check {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        color: var(--text);
+        font-weight: 500;
+        cursor: pointer;
+    }
+
+    /* ---------- surfaces and layout ---------- */
+    .staff .card {
+        padding: var(--space-4);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-sm);
+    }
+
+    .staff .page-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-3);
+        margin-bottom: var(--space-4);
+    }
+
+        .staff .page-head h1 {
+            margin: 0;
+        }
+
+    .staff .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: var(--space-2);
+    }
+
+    .staff .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-4);
+        align-items: start;
+    }
+
+        .staff .layout.split {
+            grid-template-columns: minmax(0, 1.5fr) minmax(340px, 1fr);
+        }
+
+@media (max-width: 960px) {
+    .staff .layout.split {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* ---------- tables ---------- */
+.staff .table-wrap {
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.staff table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.95rem;
+}
+
+.staff th {
+    padding: 0.65rem 0.85rem;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-align: left;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.staff td {
+    padding: 0.7rem 0.85rem;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+}
+
+.staff tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.staff table.clickable tbody tr {
+    cursor: pointer;
+}
+
+    .staff table.clickable tbody tr:hover {
+        background: var(--surface-2);
+    }
+
+    .staff table.clickable tbody tr.selected {
+        background: var(--accent-soft);
+    }
+
+.staff .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------- badges and alerts ---------- */
+.staff .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.15rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+    .staff .badge::before {
+        content: "";
+        width: 0.45rem;
+        height: 0.45rem;
+        border-radius: 50%;
+        background: currentColor;
+    }
+
+.staff .badge-accent {
+    background: var(--accent-soft);
+    border-color: #fed7aa;
+    color: var(--accent-hover);
+}
+
+.staff .badge-success {
+    background: var(--success-soft);
+    border-color: #bbf7d0;
+    color: var(--success);
+}
+
+.staff .badge-danger {
+    background: var(--danger-soft);
+    border-color: #fecaca;
+    color: var(--danger);
+}
+
+.staff .badge-warning {
+    background: var(--warning-soft);
+    border-color: #fde68a;
+    color: var(--warning);
+}
+
+.staff .badge-info {
+    background: var(--info-soft);
+    border-color: #bfdbfe;
+    color: var(--info);
+}
+
+.staff .alert {
+    margin-bottom: var(--space-3);
+    padding: 0.7rem 1rem;
+    border: 1px solid;
+    border-radius: var(--radius-sm);
+    font-size: 0.95rem;
+}
+
+.staff .alert-error {
+    background: var(--danger-soft);
+    border-color: #fecaca;
+    color: #991b1b;
+}
+
+.staff .alert-success {
+    background: var(--success-soft);
+    border-color: #bbf7d0;
+    color: #166534;
+}
+
+.staff .alert-warning {
+    background: var(--warning-soft);
+    border-color: #fde68a;
+    color: #92400e;
+}
+
+.staff .alert-info {
+    background: var(--info-soft);
+    border-color: #bfdbfe;
+    color: #1e40af;
+}
+
+/* ---------- stat tiles ---------- */
+.staff .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: var(--space-3);
+}
+
+.staff .stat {
+    padding: var(--space-3) var(--space-4);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+}
+
+    .staff .stat strong {
+        display: block;
+        font-size: 1.5rem;
+        line-height: 1.2;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .staff .stat span {
+        color: var(--text-muted);
+        font-size: 0.85rem;
+    }
+
+    .staff .stat.primary {
+        background: var(--success-soft);
+        border-color: #bbf7d0;
+    }
+
+/* ---------- misc ---------- */
+.staff .muted {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+}
+
+.staff .mono {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+}
+
+.staff .bad {
+    color: var(--danger);
+    font-weight: 700;
+}
+
+.staff .empty {
+    padding: var(--space-6) var(--space-4);
+    color: var(--text-muted);
+    text-align: center;
+}
+
+.staff .loading {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: var(--space-4) 0;
+    color: var(--text-muted);
+}
+
+    .staff .loading::before {
+        content: "";
+        width: 1.1rem;
+        height: 1.1rem;
+        border: 2px solid var(--border-strong);
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        animation: staff-spin 0.8s linear infinite;
+    }
+
+@keyframes staff-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .staff *, .staff *::before, .staff *::after {
+        animation: none !important;
+        transition: none !important;
+    }
+}

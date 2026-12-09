@@ -1,9 +1,7 @@
-
 <script setup>
 import { ref, onMounted, onUnmounted, computed } from 'vue'
 import * as signalR from '@microsoft/signalr'
 import { API_URL, readError } from '../api'
-import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import StaffNav from '../components/StaffNav.vue'
 import CancelDialog from '../components/CancelDialog.vue'
@@ -13,7 +11,6 @@ const orders = ref([])
 const loading = ref(true)
 const error = ref('')
 const auth = useAuthStore()
-const router = useRouter()
 const { authFetch } = useApi()
 
 const connection = new signalR.HubConnectionBuilder()
@@ -84,9 +81,31 @@ const ordersByStatus = computed(() => {
 })
 
 function canRetryRefund(order) {
-    return order.status === 'Cancelled' &&
-        !!order.paidAt &&
-        (!order.refundId || ['failed', 'canceled'].includes(order.refundStatus))
+            return order.status === 'Cancelled' &&
+                !!order.paidAt &&
+                (!order.refundId || ['failed', 'canceled'].includes(order.refundStatus))
+}
+
+function refundTone(order) {
+            if (order.refundStatus === 'succeeded') return 'badge-success'
+            if (['pending', 'requires_action'].includes(order.refundStatus)) return 'badge-warning'
+            return 'badge-danger'
+}
+
+function refundText(order) {
+            return order.refundStatus || (order.refundId ? 'Unknown' : 'Not submitted')
+}
+
+function actionClass(next) {
+            if (next === 'Cancelled') return 'btn-danger-outline'
+            if (next === 'Completed') return 'btn-success'
+            return 'btn-primary'
+}
+
+// an order that has been open for more than 15 minutes
+function isLate(order) {
+            return ['Received', 'Preparing'].includes(order.status) &&
+                now.value - new Date(order.createdAt).getTime() > 15 * 60000
 }
 
 // Convert an ISO timestamp into a human-friendly relative time string
@@ -279,129 +298,88 @@ async function retryRefund(order) {
 </script>
 
 <template>
-    <main>
+    <main class="staff">
         <StaffNav />
 
-        <div class="toolbar">
-            <label>
+        <header class="page-head">
+            <h1>Orders</h1>
+            <label class="check">
                 <input type="checkbox" v-model="showClosed" />
                 Show completed and cancelled
             </label>
-        </div>
+        </header>
 
-        <p v-if="statusError" class="error">
-            {{ statusError }}
-        </p>
+        <p v-if="statusError && !cancelTarget" class="alert alert-error">{{ statusError }}</p>
+        <p v-if="refundError" class="alert alert-error">{{ refundError }}</p>
+        <p v-if="refundSuccess" class="alert alert-success">{{ refundSuccess }}</p>
 
-        <p v-if="refundError" class="error">
-            {{ refundError }}
-        </p>
-
-        <p v-if="refundSuccess" class="success">
-            {{ refundSuccess }}
-        </p>
-
-        <p v-if="loading">Loading...</p>
-        <p v-else-if="error">{{ error }}</p>
-        <p v-else-if="orders.length === 0">No orders yet.</p>
+        <p v-if="loading" class="loading">Loading...</p>
+        <p v-else-if="error" class="alert alert-error">{{ error }}</p>
+        <p v-else-if="orders.length === 0" class="empty">No orders yet. New orders appear here as they come in.</p>
 
         <div v-if="!loading" class="board">
-            <section v-for="col in visibleColumns"
-                     :key="col.status"
-                     class="column">
+            <section v-for="col in visibleColumns" :key="col.status" class="column">
                 <h2>
                     {{ col.title }}
-                    <span class="count">
-                        {{ ordersByStatus[col.status].length }}
-                    </span>
+                    <span class="count">{{ ordersByStatus[col.status].length }}</span>
                 </h2>
 
-                <p v-if="ordersByStatus[col.status].length === 0"
-                   class="empty">
-                    Nothing here
-                </p>
+                <p v-if="ordersByStatus[col.status].length === 0" class="empty">Nothing here</p>
 
-                <section v-for="order in ordersByStatus[col.status]"
+                <article v-for="order in ordersByStatus[col.status]"
                          :key="order.id"
                          class="order"
                          :class="`status-${order.status}`">
-                    <h3>
+                    <header class="order-head">
                         <span class="where"
-                              :class="order.orderType === 'DineIn'
-                                ? 'where-table'
-                                : 'where-takeaway'">
-                            {{
-                                order.orderType === 'DineIn'
-                                ? `Table ${order.tableLabel}`
-                                : 'Takeaway'
-                            }}
+                              :class="order.orderType === 'DineIn' ? 'where-table' : 'where-takeaway'">
+                            {{ order.orderType === 'DineIn' ? `Table ${order.tableLabel}` : 'Takeaway' }}
                         </span>
-
                         <span class="order-no">#{{ order.id }}</span>
-                        <span class="status">{{ order.status }}</span>
-                    </h3>
+                        <span class="time" :class="{ late: isLate(order) }">{{ timeAgo(order.createdAt) }}</span>
+                    </header>
 
-                    <p v-if="order.customerName" class="who">
-                        {{ order.customerName }}
-                    </p>
+                    <p v-if="order.customerName" class="who">{{ order.customerName }}</p>
 
-                    <p class="time">
-                        {{ timeAgo(order.createdAt) }}
-                    </p>
-
-                    <ul>
-                        <li v-for="line in order.items"
-                            :key="line.menuItemId">
-                            {{ line.quantity }}x {{ line.name }}
+                    <ul class="lines">
+                        <li v-for="line in order.items" :key="line.menuItemId">
+                            <span class="qty">{{ line.quantity }}&times;</span>{{ line.name }}
                         </li>
                     </ul>
 
-                    <p>
-                        <strong>Total: ${{ order.total.toFixed(2) }}</strong>
-                    </p>
+                    <p class="total">Total <strong>${{ order.total.toFixed(2) }}</strong></p>
 
                     <!-- Refund information -->
-                    <div v-if="order.status === 'Cancelled' && order.paidAt"
-                         class="refund-info">
-                        <p>
-                            <strong>Refund status:</strong>
+                    <div v-if="order.status === 'Cancelled' && order.paidAt" class="refund-info">
+                        <div class="refund-row">
+                            <span class="muted">Refund</span>
+                            <span class="badge" :class="refundTone(order)">{{ refundText(order) }}</span>
+                        </div>
 
-                            <span :class="`refund-${order.refundStatus || 'none'}`">
-                                {{ order.refundStatus || (order.refundId ? 'Unknown' : 'Not submitted') }}
-                            </span>
+                        <p v-if="order.refundedAt" class="muted">
+                            Refunded {{ new Date(order.refundedAt).toLocaleString() }}
                         </p>
 
-                        <p v-if="order.refundedAt">
-                            <strong>Refunded:</strong>
-                            {{ new Date(order.refundedAt).toLocaleString() }}
-                        </p>
-
-                        <p v-if="order.refundId" class="refund-id">
-                            Refund ID: {{ order.refundId }}
-                        </p>
+                        <p v-if="order.refundId" class="mono muted">{{ order.refundId }}</p>
 
                         <button v-if="canRetryRefund(order)"
-                                class="retry-refund"
+                                class="btn-danger btn-sm"
                                 :disabled="refundingId !== null"
                                 @click="retryRefund(order)">
-                            {{
-                                refundingId === order.id
-                                    ? 'Retrying...'
-                                    : 'Retry refund'
-                            }}
+                            {{ refundingId === order.id ? 'Retrying...' : 'Retry refund' }}
                         </button>
                     </div>
 
                     <div class="actions">
                         <button v-for="next in transitions[order.status] ?? []"
                                 :key="next"
-                                :class="`btn-${next}`"
+                                :class="actionClass(next)"
                                 :disabled="updatingId !== null"
                                 @click="changeStatus(order, next)">
                             {{ actionLabels[next] ?? next }}
                         </button>
                     </div>
-                </section>
+                </article>
             </section>
         </div>
 
@@ -415,255 +393,175 @@ async function retryRefund(order) {
 </template>
 
 <style scoped>
-    main {
-        max-width: 1400px;
-        margin: 0 auto;
-        padding: 1rem;
-    }
-
     .board {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-        gap: 1rem;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: var(--space-4);
         align-items: start;
-        margin-top: 1rem;
     }
 
     .column {
-        background: #f5f5f5;
-        border-radius: 8px;
-        padding: 0.75rem;
+        padding: var(--space-3);
+        background: #efece6;
+        border-radius: var(--radius-lg);
     }
 
         .column h2 {
-            margin: 0 0 0.75rem;
-            font-size: 1.1rem;
+            display: flex;
+            align-items: center;
+            gap: var(--space-2);
+            margin: 0 0 var(--space-3);
+            padding: 0 var(--space-1);
+            font-size: 0.85rem;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: var(--text-muted);
         }
 
     .count {
-        margin-left: 0.4rem;
-        padding: 0 0.5rem;
+        padding: 0 0.55rem;
         border-radius: 999px;
-        background: #ddd;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 0.8rem;
+        font-weight: 700;
+    }
+
+    .order {
+        margin-bottom: var(--space-3);
+        padding: var(--space-3) var(--space-4);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-left: 5px solid var(--stripe, var(--border-strong));
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-sm);
+    }
+
+    .status-Received {
+        --stripe: var(--warning);
+    }
+
+    .status-Preparing {
+        --stripe: var(--info);
+    }
+
+    .status-Completed {
+        --stripe: var(--success);
+    }
+
+    .status-Cancelled {
+        --stripe: var(--border-strong);
+    }
+
+    .status-Completed, .status-Cancelled {
+        background: var(--surface-2);
+    }
+
+    .order-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2);
+    }
+
+    .where {
+        padding: 0.15rem 0.7rem;
+        border-radius: 999px;
+        font-size: 0.95rem;
+        font-weight: 700;
+    }
+
+    .where-table {
+        background: var(--info-soft);
+        color: var(--info);
+    }
+
+    .where-takeaway {
+        background: var(--accent-soft);
+        color: var(--accent-hover);
+    }
+
+    .order-no {
+        color: var(--text-muted);
+        font-size: 0.9rem;
+    }
+
+    .time {
+        margin-left: auto;
+        color: var(--text-muted);
         font-size: 0.85rem;
     }
 
-    .toolbar {
+        .time.late {
+            color: var(--danger);
+            font-weight: 700;
+        }
+
+    .who {
+        margin: var(--space-2) 0 0;
+        font-weight: 600;
+    }
+
+    .lines {
+        margin: var(--space-2) 0;
+        padding: 0;
+        list-style: none;
+    }
+
+        .lines li {
+            padding: 0.15rem 0;
+        }
+
+    .qty {
+        display: inline-block;
+        min-width: 2rem;
+        color: var(--text-muted);
+        font-weight: 700;
+    }
+
+    .total {
+        margin: 0 0 var(--space-2);
+        color: var(--text-muted);
+        font-size: 0.9rem;
+    }
+
+        .total strong {
+            color: var(--text);
+            font-size: 1rem;
+        }
+
+    .refund-info {
+        margin-top: var(--space-2);
+        padding: var(--space-2) var(--space-3);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+    }
+
+        .refund-info p {
+            margin: var(--space-1) 0 0;
+        }
+
+        .refund-info button {
+            margin-top: var(--space-2);
+        }
+
+    .refund-row {
         display: flex;
         align-items: center;
         justify-content: space-between;
     }
 
-    .empty {
-        color: #888;
-        text-align: center;
-        margin: 1rem 0;
-    }
-
-    .order {
-        background: #fff;
-        border: 1px solid #ddd;
-        border-left: 6px solid #9e9e9e;
-        border-radius: 6px;
-        padding: 0.75rem 1rem;
-        margin-bottom: 1rem;
-    }
-
-        .order h3 {
-            margin: 0;
-        }
-
-    .status {
-        font-size: 0.9rem;
-        margin-left: 0.5rem;
-        color: #666;
-    }
-
-    .time {
-        color: #666;
-        margin: 0.25rem 0;
-    }
-
-    ul {
-        padding-left: 1.2rem;
-    }
-
-    .where {
-        padding: 0.1rem 0.6rem;
-        border-radius: 999px;
-        font-size: 1rem;
-        font-weight: 700;
-    }
-
-    .where-table {
-        background: #e3f2fd;
-        color: #0d47a1;
-    }
-
-    .where-takeaway {
-        background: #fff3e0;
-        color: #e65100;
-    }
-
-    .order-no {
-        margin-left: 0.5rem;
-        color: #666;
-        font-size: 0.9rem;
-    }
-
-    .who {
-        margin: 0.25rem 0;
-        font-weight: 600;
-    }
-
-    .error {
-        color: #b00020;
-    }
-
-    .success {
-        color: #2e7d32;
-    }
-
-    /* Status colours on the card */
-    .status-Received {
-        border-left-color: #e65100;
-    }
-
-    .status-Preparing {
-        border-left-color: #1565c0;
-    }
-
-    .status-Completed {
-        border-left-color: #2e7d32;
-        opacity: 0.75;
-    }
-
-    .status-Cancelled {
-        border-left-color: #9e9e9e;
-    }
-
-    /* Status colours on the label */
-    .status-Received .status {
-        color: #e65100;
-    }
-
-    .status-Preparing .status {
-        color: #1565c0;
-    }
-
-    .status-Completed .status {
-        color: #2e7d32;
-    }
-
-    .status-Cancelled .status {
-        color: #757575;
-    }
-
-    /* Refund information */
-    .refund-info {
-        background: #f5f5f5;
-        border: 1px solid #ddd;
-        border-radius: 6px;
-        padding: 0.6rem 0.75rem;
-        margin-top: 0.75rem;
-    }
-
-        .refund-info p {
-            margin: 0.25rem 0;
-        }
-
-    .refund-id {
-        font-size: 0.8rem;
-        color: #666;
-        overflow-wrap: anywhere;
-    }
-
-    .refund-succeeded {
-        color: #2e7d32;
-        font-weight: 700;
-    }
-
-    .refund-failed {
-        color: #b00020;
-        font-weight: 700;
-    }
-
-    .refund-pending {
-        color: #e65100;
-        font-weight: 700;
-    }
-
-    .refund-none {
-        color: #666;
-    }
-
-    .retry-refund {
-        min-height: 40px;
-        margin-top: 0.5rem;
-        padding: 0.4rem 1rem;
-        background: #b00020;
-        color: white;
-        border: none;
-        border-radius: 6px;
-        font-weight: 600;
-        cursor: pointer;
-    }
-
-        .retry-refund:hover {
-            filter: brightness(1.1);
-        }
-
-        .retry-refund:disabled {
-            opacity: 0.5;
-            cursor: not-allowed;
-        }
-
-    /* Action buttons */
     .actions {
         display: flex;
         flex-wrap: wrap;
-        gap: 0.75rem;
-        margin-top: 0.75rem;
+        gap: var(--space-2);
+        margin-top: var(--space-3);
     }
 
         .actions button {
+            flex: 1 1 120px;
             min-height: 48px;
-            min-width: 120px;
-            padding: 0.5rem 1.25rem;
             font-size: 1rem;
-            font-weight: 600;
-            border: 2px solid transparent;
-            border-radius: 8px;
-            color: #fff;
-            cursor: pointer;
-            transition: filter 0.1s, transform 0.05s;
-        }
-
-        .actions .btn-Preparing {
-            background: #1565c0;
-        }
-
-        .actions .btn-Completed {
-            background: #2e7d32;
-        }
-
-        /* Destructive action */
-        .actions .btn-Cancelled {
-            background: transparent;
-            color: #b00020;
-            border-color: #b00020;
-        }
-
-        .actions button:hover {
-            filter: brightness(1.1);
-        }
-
-        .actions button:active {
-            transform: scale(0.97);
-        }
-
-        .actions button:disabled {
-            opacity: 0.5;
-            cursor: not-allowed;
         }
 </style>

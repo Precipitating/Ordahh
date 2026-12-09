@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import StaffNav from '../components/StaffNav.vue'
+import StatusBadge from '../components/StatusBadge.vue'
 import OrderDetailPanel from '../components/OrderDetailPanel.vue'
 import { readError } from '../api'
 import { useApi } from '../composables/useApi'
@@ -20,16 +21,19 @@ const sections = [
             key: 'needsRefund',
             title: 'Cancelled and paid, but not refunded',
             help: 'The customer paid and the order was cancelled, but no refund has succeeded. Open the order and retry the refund.',
+            tone: 'badge-danger',
         },
         {
             key: 'refundsInFlight',
             title: 'Refunds still processing',
             help: 'Stripe accepted these but has not finished them. They normally settle on their own.',
+            tone: 'badge-warning',
         },
         {
             key: 'stalePayments',
             title: 'Payment window passed with no confirmation',
-            help: 'No payment or expiry event arrived. Check the payment in Stripe, and that webhooks are reaching the server, before acting. These orders are still holding their stock.',
+            help: 'No payment or expiry event arrived. Check the payment in Stripe, and that webhooks are reaching the server, before acting. If any item on the order tracks stock, that stock is still held.',
+            tone: 'badge-warning',
         },
 ]
 
@@ -60,38 +64,48 @@ onMounted(load)
 </script>
 
 <template>
-    <main>
+    <main class="staff">
         <StaffNav />
-        <h1>Needs attention</h1>
-        <button @click="load" :disabled="loading">Refresh</button>
 
-        <p v-if="error" class="error">{{ error }}</p>
-        <p v-else-if="loading && isEmpty()">Loading...</p>
-        <p v-else-if="isEmpty()" class="ok">Nothing needs attention.</p>
+        <header class="page-head">
+            <h1>Needs attention</h1>
+            <button :disabled="loading" @click="load">{{ loading ? 'Refreshing...' : 'Refresh' }}</button>
+        </header>
+
+        <p v-if="error" class="alert alert-error">{{ error }}</p>
+        <p v-else-if="loading && isEmpty()" class="loading">Loading...</p>
+        <p v-else-if="isEmpty()" class="card all-clear">
+            <strong>All clear.</strong> Nothing needs attention right now.
+        </p>
 
         <div class="layout" :class="{ split: selectedId !== null }">
-            <div>
-                <section v-for="s in sections" :key="s.key" v-show="data[s.key].length">
-                    <h2>{{ s.title }} <span class="count">{{ data[s.key].length }}</span></h2>
-                    <p class="note">{{ s.help }}</p>
+            <div class="groups">
+                <section v-for="s in sections" :key="s.key" v-show="data[s.key].length" class="group">
+                    <h2>
+                        {{ s.title }}
+                        <span class="badge" :class="s.tone">{{ data[s.key].length }}</span>
+                    </h2>
+                    <p class="muted">{{ s.help }}</p>
 
-                    <table>
-                        <thead>
-                            <tr><th>Order</th><th>Placed</th><th>Who</th><th>Status</th><th>Refund</th><th class="num">Total</th></tr>
-                        </thead>
-                        <tbody>
-                            <tr v-for="o in data[s.key]" :key="o.id"
-                                :class="{ selected: o.id === selectedId }"
-                                @click="selectedId = o.id">
-                                <td>#{{ o.id }}</td>
-                                <td>{{ fmt(o.createdAt) }}</td>
-                                <td>{{ o.orderType === 'DineIn' ? `Table ${o.tableLabel}` : 'Takeaway' }}</td>
-                                <td>{{ o.status }}</td>
-                                <td>{{ o.refundStatus ?? '-' }}</td>
-                                <td class="num">{{ money(o.total) }}</td>
-                            </tr>
-                        </tbody>
-                    </table>
+                    <div class="table-wrap">
+                        <table class="clickable">
+                            <thead>
+                                <tr><th>Order</th><th>Placed</th><th>Who</th><th>Status</th><th>Refund</th><th class="num">Total</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="o in data[s.key]" :key="o.id"
+                                    :class="{ selected: o.id === selectedId }"
+                                    @click="selectedId = o.id">
+                                    <td><strong>#{{ o.id }}</strong></td>
+                                    <td>{{ fmt(o.createdAt) }}</td>
+                                    <td>{{ o.orderType === 'DineIn' ? `Table ${o.tableLabel}` : 'Takeaway' }}</td>
+                                    <td><StatusBadge :status="o.status" /></td>
+                                    <td>{{ o.refundStatus ?? '-' }}</td>
+                                    <td class="num">{{ money(o.total) }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </section>
             </div>
 
@@ -105,83 +119,22 @@ onMounted(load)
 </template>
 
 <style scoped>
-    main {
-        max-width: 1400px;
-        margin: 0 auto;
-        padding: 1rem;
+    .all-clear {
+        padding: var(--space-6);
+        text-align: center;
+        background: var(--success-soft);
+        border-color: #bbf7d0;
+        color: #166534;
     }
 
-    h2 {
-        font-size: 1.1rem;
-        margin-bottom: 0.25rem;
+    .group {
+        margin-bottom: var(--space-5);
     }
 
-    .count {
-        margin-left: 0.4rem;
-        padding: 0 0.5rem;
-        border-radius: 999px;
-        background: #ffebee;
-        color: #b00020;
-        font-size: 0.85rem;
-    }
-
-    .note {
-        color: #666;
-        font-size: 0.9rem;
-        margin: 0 0 0.5rem;
-    }
-
-    .ok {
-        color: #2e7d32;
-        font-weight: 600;
-    }
-
-    .error {
-        color: #b00020;
-    }
-
-    .layout {
-        display: grid;
-        gap: 1rem;
-        grid-template-columns: 1fr;
-        align-items: start;
-        margin-top: 1rem;
-    }
-
-        .layout.split {
-            grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr);
+        .group h2 {
+            display: flex;
+            align-items: center;
+            gap: var(--space-2);
+            margin-bottom: var(--space-1);
         }
-
-    @media (max-width: 900px) {
-        .layout.split {
-            grid-template-columns: 1fr;
-        }
-    }
-
-    section {
-        margin-bottom: 1.5rem;
-    }
-
-    table {
-        width: 100%;
-        border-collapse: collapse;
-    }
-
-    th, td {
-        text-align: left;
-        padding: 0.45rem 0.5rem;
-        border-bottom: 1px solid #eee;
-    }
-
-    tbody tr {
-        cursor: pointer;
-    }
-
-        tbody tr:hover, tr.selected {
-            background: #f0f6ff;
-        }
-
-    .num {
-        text-align: right;
-    }
 </style>

@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
+import StatusBadge from './StatusBadge.vue'
 import { readError } from '../api'
 import { useApi } from '../composables/useApi'
 
@@ -131,45 +132,46 @@ const money = (n) => `$${Number(n).toFixed(2)}`
 </script>
 
 <template>
-    <aside class="panel">
-        <button class="close" @click="emit('close')">Close</button>
+    <aside class="panel card">
+        <button class="close btn-ghost btn-sm" @click="emit('close')" aria-label="Close">Close</button>
 
-        <p v-if="loading && !order">Loading...</p>
-        <p v-else-if="error" class="error">{{ error }}</p>
+        <p v-if="loading && !order" class="loading">Loading...</p>
+        <p v-else-if="error" class="alert alert-error">{{ error }}</p>
 
         <template v-else-if="order">
-            <h2>
-                Order #{{ order.id }}
-                <span class="chip" :class="`chip-${order.status}`">{{ order.status }}</span>
-            </h2>
+            <header class="head">
+                <h2>Order #{{ order.id }}</h2>
+                <StatusBadge :status="order.status" />
+            </header>
 
-            <p>
-                {{ order.orderType === 'DineIn' ? `Table ${order.tableLabel}` : 'Takeaway' }}
+            <p class="who">
+                <strong>{{ order.orderType === 'DineIn' ? `Table ${order.tableLabel}` : 'Takeaway' }}</strong>
                 <template v-if="order.customerName">
-                    &middot; {{ order.customerName }}
+                    <span class="dot">&middot;</span>
+                    {{ order.customerName }}
                 </template>
             </p>
 
-            <div v-if="canReconcile" class="action-box">
-                <p class="note">
+            <div v-if="canReconcile" class="alert alert-warning">
+                <p>
                     Waiting for a payment confirmation. If the payment window has passed, this asks
                     Stripe what happened and settles the order.
                 </p>
-                <button class="primary" :disabled="reconciling" @click="reconcile">
+                <button class="btn-primary btn-sm" :disabled="reconciling" @click="reconcile">
                     {{ reconciling ? 'Checking...' : 'Check with Stripe' }}
                 </button>
             </div>
 
-            <p v-if="actionMessage" class="ok">{{ actionMessage }}</p>
-            <p v-if="actionError" class="error">{{ actionError }}</p>
+            <p v-if="actionMessage" class="alert alert-success">{{ actionMessage }}</p>
+            <p v-if="actionError" class="alert alert-error">{{ actionError }}</p>
 
             <h3>Timeline</h3>
-            <p v-if="order.timelineReconstructed" class="note">
+            <p v-if="order.timelineReconstructed" class="muted">
                 Placed before event logging existed, so these times are rebuilt from saved timestamps
                 and don't show who made each change.
             </p>
             <ol class="timeline">
-                <li v-for="(t, i) in order.timeline" :key="i">
+                <li v-for="(t, i) in order.timeline" :key="i" :class="{ problem: t.type === 'RefundError' }">
                     <span class="when">{{ fmt(t.at) }}</span>
                     <strong>{{ labels[t.type] ?? t.type }}</strong>
                     <span class="actor">by {{ t.actor }}</span>
@@ -195,19 +197,20 @@ const money = (n) => `$${Number(n).toFixed(2)}`
                 </template>
             </dl>
 
-            <div v-if="canRetry" class="action-box">
-                <button class="danger" :disabled="retrying" @click="retryRefund">
+            <div v-if="canRetry" class="retry">
+                <button class="btn-danger" :disabled="retrying" @click="retryRefund">
                     {{ retrying ? 'Retrying...' : 'Retry refund' }}
                 </button>
             </div>
 
             <h3>Items</h3>
-            <ul>
+            <ul class="items">
                 <li v-for="line in order.items" :key="line.menuItemId">
-                    {{ line.quantity }}x {{ line.name }} ({{ money(line.unitPrice) }})
+                    <span>{{ line.quantity }}&times; {{ line.name }}</span>
+                    <span class="muted">{{ money(line.unitPrice * line.quantity) }}</span>
                 </li>
             </ul>
-            <p><strong>Total: {{ money(order.total) }}</strong></p>
+            <p class="total"><span>Total</span><strong>{{ money(order.total) }}</strong></p>
 
             <h3>Tracking</h3>
             <p class="mono">{{ order.trackingCode }}</p>
@@ -215,13 +218,14 @@ const money = (n) => `$${Number(n).toFixed(2)}`
 
             <template v-if="order.otherOrdersByName.length">
                 <h3>Other orders under this name</h3>
-                <ul>
+                <ul class="others">
                     <li v-for="o in order.otherOrdersByName" :key="o.id">
-                        <button class="link" @click="emit('open-order', o.id)">#{{ o.id }}</button>
-                        {{ o.status }}, {{ money(o.total) }}, {{ fmt(o.createdAt) }}
+                        <button class="btn-link" @click="emit('open-order', o.id)">#{{ o.id }}</button>
+                        <StatusBadge :status="o.status" />
+                        <span class="muted">{{ money(o.total) }}, {{ fmt(o.createdAt) }}</span>
                     </li>
                 </ul>
-                <p class="note">Names aren't verified or unique, so these may be different people.</p>
+                <p class="muted">Names aren't verified or unique, so these may be different people.</p>
             </template>
         </template>
     </aside>
@@ -229,88 +233,113 @@ const money = (n) => `$${Number(n).toFixed(2)}`
 
 <style scoped>
     .panel {
-        background: #fff;
-        border: 1px solid #ddd;
-        border-radius: 8px;
-        padding: 1rem 1.25rem;
-        position: relative;
+        position: sticky;
+        top: var(--space-4);
+        max-height: calc(100vh - 2rem);
+        overflow-y: auto;
+        padding: var(--space-4) var(--space-5);
+    }
+
+    @media (max-width: 960px) {
+        .panel {
+            position: static;
+            max-height: none;
+        }
     }
 
     .close {
         position: absolute;
-        top: 0.75rem;
-        right: 0.75rem;
+        top: var(--space-3);
+        right: var(--space-3);
     }
 
-    h2 {
-        margin-top: 0;
+    .head {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+        padding-right: 4rem;
+    }
+
+        .head h2 {
+            margin: 0;
+        }
+
+    .who {
+        margin: var(--space-2) 0 var(--space-4);
+    }
+
+    .dot {
+        margin: 0 0.4rem;
+        color: var(--text-muted);
     }
 
     h3 {
-        margin: 1rem 0 0.25rem;
-        font-size: 1rem;
+        margin: var(--space-5) 0 var(--space-2);
+        font-size: 0.8rem;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: var(--text-muted);
     }
 
-    .chip {
-        margin-left: 0.5rem;
-        padding: 0.1rem 0.6rem;
-        border-radius: 999px;
-        background: #eee;
-        font-size: 0.85rem;
-    }
-
-    .chip-Cancelled {
-        background: #ffebee;
-        color: #b00020;
-    }
-
-    .chip-Completed {
-        background: #e8f5e9;
-        color: #2e7d32;
-    }
-
-    .chip-PendingPayment {
-        background: #fff8e1;
-        color: #8a6d00;
+    .alert p {
+        margin: 0 0 var(--space-2);
     }
 
     .timeline {
         list-style: none;
-        padding: 0;
-        margin: 0;
+        margin: 0 0 0 0.4rem;
+        padding: 0 0 0 1rem;
+        border-left: 2px solid var(--border);
     }
 
         .timeline li {
-            padding: 0.3rem 0;
-            border-bottom: 1px solid #f0f0f0;
+            position: relative;
+            padding: 0 0 var(--space-3);
         }
+
+            .timeline li::before {
+                content: "";
+                position: absolute;
+                top: 0.35rem;
+                left: calc(-1rem - 0.35rem - 1px);
+                width: 0.7rem;
+                height: 0.7rem;
+                border: 2px solid var(--surface);
+                border-radius: 50%;
+                background: var(--accent);
+            }
+
+            .timeline li.problem::before {
+                background: var(--danger);
+            }
 
     .when {
         display: block;
-        color: #666;
+        color: var(--text-muted);
         font-size: 0.8rem;
     }
 
     .actor {
-        color: #666;
-        margin-left: 0.25rem;
+        margin-left: 0.3rem;
+        color: var(--text-muted);
+        font-size: 0.9rem;
     }
 
     .detail {
         display: block;
-        color: #444;
+        color: var(--text);
         font-size: 0.9rem;
     }
 
     dl {
         display: grid;
         grid-template-columns: max-content 1fr;
-        gap: 0.2rem 1rem;
+        gap: 0.25rem 1rem;
         margin: 0;
     }
 
     dt {
-        color: #666;
+        color: var(--text-muted);
     }
 
     dd {
@@ -318,60 +347,36 @@ const money = (n) => `$${Number(n).toFixed(2)}`
         overflow-wrap: anywhere;
     }
 
-    .mono {
-        font-family: monospace;
-        font-size: 0.85rem;
+    .retry {
+        margin-top: var(--space-3);
     }
 
-    .note {
-        color: #666;
-        font-size: 0.85rem;
-        margin: 0 0 0.5rem;
+    .items, .others {
+        list-style: none;
+        margin: 0;
+        padding: 0;
     }
 
-    .error {
-        color: #b00020;
-    }
-
-    .ok {
-        color: #2e7d32;
-        font-weight: 600;
-    }
-
-    .action-box {
-        margin: 0.75rem 0;
-    }
-
-        .action-box button {
-            min-height: 40px;
-            padding: 0.4rem 1rem;
-            border: none;
-            border-radius: 6px;
-            color: #fff;
-            font-weight: 600;
-            cursor: pointer;
+        .items li {
+            display: flex;
+            justify-content: space-between;
+            gap: var(--space-3);
+            padding: 0.3rem 0;
+            border-bottom: 1px dashed var(--border);
         }
 
-            .action-box button:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
-            }
-
-    .primary {
-        background: #1565c0;
+    .total {
+        display: flex;
+        justify-content: space-between;
+        margin: var(--space-2) 0 0;
+        font-size: 1.05rem;
     }
 
-    .danger {
-        background: #b00020;
-    }
-
-    .link {
-        background: none;
-        border: none;
-        padding: 0;
-        color: #1565c0;
-        cursor: pointer;
-        text-decoration: underline;
-        font: inherit;
+    .others li {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2);
+        padding: 0.25rem 0;
     }
 </style>
