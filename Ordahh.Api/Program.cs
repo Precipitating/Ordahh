@@ -115,6 +115,7 @@ builder.Services
 builder.Services.AddScoped<PaymentService>();
 builder.Services.AddSingleton<MenuNotifier>();
 builder.Services.AddSingleton<IPaymentGateway, StripePaymentGateway>();
+builder.Services.AddScoped<DiscountService>();
 builder.Services.AddHostedService<PaymentReconciler>();
 builder.Services.AddAuthorization();
 

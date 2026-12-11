@@ -123,8 +123,8 @@ onMounted(load)
         padding: var(--space-6);
         text-align: center;
         background: var(--success-soft);
-        border-color: #bbf7d0;
-        color: #166534;
+        border-color: var(--success-border);
+        color: var(--success-text);
     }
 
     .group {

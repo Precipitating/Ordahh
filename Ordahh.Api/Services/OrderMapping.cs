@@ -44,7 +44,9 @@ public static class OrderMapping
         Name = oi.MenuItem?.Name ?? "Unknown",
         MenuItemId = oi.MenuItemId,
         Quantity = oi.Quantity,
-        UnitPrice = oi.UnitPrice
+        UnitPrice = oi.UnitPrice,
+        OriginalUnitPrice = oi.OriginalUnitPrice,
+        DiscountName = oi.DiscountName
     };
 
     private static string? CustomerRefundState(Order o) =>

@@ -54,4 +54,7 @@ public class CreateOrderItemRequest
 
     [Range(1, 10, ErrorMessage = "Quantity must be between 1 and 10.")]
     public int Quantity { get; set; }
+
+    // optional: the unit price the customer saw; a mismatch returns 409
+    public decimal? ExpectedUnitPrice { get; set; }
 }

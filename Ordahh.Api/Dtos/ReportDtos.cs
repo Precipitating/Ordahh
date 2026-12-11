@@ -24,10 +24,13 @@ public record TopItemDto(int MenuItemId, string Name, int Quantity, decimal Reve
 
 public record SalesByTypeDto(OrderType OrderType, int Orders, decimal Gross);
 
+public record DiscountUseDto(string Name, int Units, decimal Amount);
+
 public record SalesReportDto(
     string From, string To,
     int PaidOrders, decimal Gross,
     int RefundedOrders, decimal Refunded,
     decimal Net, decimal AverageOrder,
     int AbandonedPayments,
-    List<SalesDayDto> Days, List<TopItemDto> TopItems, List<SalesByTypeDto> ByType);
+    List<SalesDayDto> Days, List<TopItemDto> TopItems, List<SalesByTypeDto> ByType,
+    decimal DiscountsGiven, int DiscountedOrders, List<DiscountUseDto> ByDiscount);

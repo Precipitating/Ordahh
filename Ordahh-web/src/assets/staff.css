@@ -1,34 +1,13 @@
 /* Staff pages only. Every rule is under .staff, so customer pages are unaffected. */
 
 body:has(.staff) {
-    background: #f7f5f2;
+    background: var(--bg);
 }
 
 .staff {
-    --bg: #f7f5f2;
-    --surface: #ffffff;
-    --surface-2: #faf9f7;
-    --border: #e7e2da;
-    --border-strong: #d6cfc4;
-    --text: #1f2328;
-    --text-muted: #6b6560;
-    --accent: #c2410c;
-    --accent-hover: #9a3412;
-    --accent-soft: #ffedd5;
-    --accent-ring: rgba(194, 65, 12, 0.3);
-    --success: #15803d;
-    --success-soft: #dcfce7;
-    --danger: #b91c1c;
-    --danger-soft: #fee2e2;
-    --warning: #b45309;
-    --warning-soft: #fef3c7;
-    --info: #1d4ed8;
-    --info-soft: #dbeafe;
     --radius-sm: 6px;
     --radius: 10px;
     --radius-lg: 14px;
-    --shadow-sm: 0 1px 2px rgba(31, 35, 40, 0.06);
-    --shadow: 0 6px 20px rgba(31, 35, 40, 0.1);
     --space-1: 0.25rem;
     --space-2: 0.5rem;
     --space-3: 0.75rem;
@@ -161,37 +140,37 @@ body:has(.staff) {
     .staff .btn-primary {
         background: var(--accent);
         border-color: var(--accent);
-        color: #fff;
+        color: var(--on-accent);
     }
 
         .staff .btn-primary:hover:not(:disabled) {
             background: var(--accent-hover);
             border-color: var(--accent-hover);
-            color: #fff;
+            color: var(--on-accent);
         }
 
     .staff .btn-success {
         background: var(--success);
         border-color: var(--success);
-        color: #fff;
+        color: var(--on-success);
     }
 
         .staff .btn-success:hover:not(:disabled) {
-            background: #166534;
-            border-color: #166534;
-            color: #fff;
+            background: var(--success-strong);
+            border-color: var(--success-strong);
+            color: var(--on-success);
         }
 
     .staff .btn-danger {
         background: var(--danger);
         border-color: var(--danger);
-        color: #fff;
+        color: var(--on-danger);
     }
 
         .staff .btn-danger:hover:not(:disabled) {
-            background: #991b1b;
-            border-color: #991b1b;
-            color: #fff;
+            background: var(--danger-strong);
+            border-color: var(--danger-strong);
+            color: var(--on-danger);
         }
 
     .staff .btn-danger-outline {
@@ -274,7 +253,7 @@ body:has(.staff) {
     }
 
     .staff ::placeholder {
-        color: #9a948d;
+        color: var(--placeholder);
     }
 
     .staff .field {
@@ -419,31 +398,31 @@ body:has(.staff) {
 
 .staff .badge-accent {
     background: var(--accent-soft);
-    border-color: #fed7aa;
+    border-color: var(--accent-border);
     color: var(--accent-hover);
 }
 
 .staff .badge-success {
     background: var(--success-soft);
-    border-color: #bbf7d0;
+    border-color: var(--success-border);
     color: var(--success);
 }
 
 .staff .badge-danger {
     background: var(--danger-soft);
-    border-color: #fecaca;
+    border-color: var(--danger-border);
     color: var(--danger);
 }
 
 .staff .badge-warning {
     background: var(--warning-soft);
-    border-color: #fde68a;
+    border-color: var(--warning-border);
     color: var(--warning);
 }
 
 .staff .badge-info {
     background: var(--info-soft);
-    border-color: #bfdbfe;
+    border-color: var(--info-border);
     color: var(--info);
 }
 
@@ -457,26 +436,26 @@ body:has(.staff) {
 
 .staff .alert-error {
     background: var(--danger-soft);
-    border-color: #fecaca;
-    color: #991b1b;
+    border-color: var(--danger-border);
+    color: var(--danger-text);
 }
 
 .staff .alert-success {
     background: var(--success-soft);
-    border-color: #bbf7d0;
-    color: #166534;
+    border-color: var(--success-border);
+    color: var(--success-text);
 }
 
 .staff .alert-warning {
     background: var(--warning-soft);
-    border-color: #fde68a;
-    color: #92400e;
+    border-color: var(--warning-border);
+    color: var(--warning-text);
 }
 
 .staff .alert-info {
     background: var(--info-soft);
-    border-color: #bfdbfe;
-    color: #1e40af;
+    border-color: var(--info-border);
+    color: var(--info-text);
 }
 
 /* ---------- stat tiles ---------- */
@@ -508,7 +487,7 @@ body:has(.staff) {
 
     .staff .stat.primary {
         background: var(--success-soft);
-        border-color: #bbf7d0;
+        border-color: var(--success-border);
     }
 
 /* ---------- misc ---------- */

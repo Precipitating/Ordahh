@@ -1,7 +1,7 @@
 using Ordahh.Api.Models;
 namespace Ordahh.Api.Dtos;
 
-public class OrderResponse    
+public class OrderResponse
 {
     public List<OrderItemResponse> Items { get; set; } = new();
 
@@ -17,7 +17,7 @@ public class OrderResponse
 
     public string? TableLabel { get; set; }
 
-    public string? CustomerName { get; set; } 
+    public string? CustomerName { get; set; }
 
 
 
@@ -36,4 +36,6 @@ public class OrderItemResponse
     public int MenuItemId { get; set; }
     public int Quantity { get; set; }
     public decimal UnitPrice { get; set; }
+    public decimal? OriginalUnitPrice { get; set; }
+    public string? DiscountName { get; set; }
 }

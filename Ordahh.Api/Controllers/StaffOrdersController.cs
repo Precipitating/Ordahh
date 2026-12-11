@@ -185,6 +185,15 @@ public class StaffOrdersController : ControllerBase
             })
             .ToListAsync();
 
+        // computed in memory: SQLite cannot sum decimals in SQL
+        var orderIds = rows.Select(r => r.Id).ToList();
+        var discountByOrder = (await _db.OrderItems.AsNoTracking()
+                .Where(i => orderIds.Contains(i.OrderId) && i.OriginalUnitPrice != null)
+                .Select(i => new { i.OrderId, i.Quantity, i.UnitPrice, Original = i.OriginalUnitPrice!.Value })
+                .ToListAsync())
+            .GroupBy(i => i.OrderId)
+            .ToDictionary(g => g.Key, g => g.Sum(i => (i.Original - i.UnitPrice) * i.Quantity));
+
         using var workbook = new XLWorkbook();
         var worksheet = workbook.Worksheets.Add("Orders");
 
@@ -193,7 +202,7 @@ public class StaffOrdersController : ControllerBase
         {
         "Order", "Placed (UTC)", "Type", "Table", "Customer", "Status",
         "Paid (UTC)", "Total", "Refund", "Refunded (UTC)", "Items",
-        "Stripe Session", "Refund ID"
+        "Stripe Session", "Refund ID", "Discount"
     };
 
         for (var i = 0; i < headers.Length; i++)
@@ -225,6 +234,7 @@ public class StaffOrdersController : ControllerBase
             worksheet.Cell(row, 11).Value = r.ItemCount;
             worksheet.Cell(row, 12).Value = r.PaymentRef ?? "";
             worksheet.Cell(row, 13).Value = r.RefundId ?? "";
+            worksheet.Cell(row, 14).Value = discountByOrder.GetValueOrDefault(r.Id, 0m);
         }
 
         var lastRow = rows.Count + 1;
@@ -371,7 +381,9 @@ public class StaffOrdersController : ControllerBase
                 Name = i.MenuItem?.Name ?? "Unknown",
                 MenuItemId = i.MenuItemId,
                 Quantity = i.Quantity,
-                UnitPrice = i.UnitPrice
+                UnitPrice = i.UnitPrice,
+                OriginalUnitPrice = i.OriginalUnitPrice,
+                DiscountName = i.DiscountName
             }).ToList(),
             timeline, reconstructed, others);
 

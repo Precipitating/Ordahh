@@ -129,6 +129,10 @@ watch(() => props.orderId, (id) => {
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString() : '-')
 const money = (n) => `$${Number(n).toFixed(2)}`
+const discountTotal = computed(() =>
+    (order.value?.items ?? []).reduce(
+        (sum, l) => l.originalUnitPrice != null ? sum + (l.originalUnitPrice - l.unitPrice) * l.quantity : sum, 0)
+)
 </script>
 
 <template>
@@ -206,10 +210,17 @@ const money = (n) => `$${Number(n).toFixed(2)}`
             <h3>Items</h3>
             <ul class="items">
                 <li v-for="line in order.items" :key="line.menuItemId">
-                    <span>{{ line.quantity }}&times; {{ line.name }}</span>
-                    <span class="muted">{{ money(line.unitPrice * line.quantity) }}</span>
+                    <span>
+                        {{ line.quantity }}&times; {{ line.name }}
+                        <small v-if="line.discountName" class="disc-tag">{{ line.discountName }}</small>
+                    </span>
+                    <span class="muted">
+                        <s v-if="line.originalUnitPrice != null" class="was">{{ money(line.originalUnitPrice * line.quantity) }}</s>
+                        {{ money(line.unitPrice * line.quantity) }}
+                    </span>
                 </li>
             </ul>
+            <p v-if="discountTotal > 0" class="saved"><span>Discounts</span><span>-{{ money(discountTotal) }}</span></p>
             <p class="total"><span>Total</span><strong>{{ money(order.total) }}</strong></p>
 
             <h3>Tracking</h3>
@@ -378,5 +389,26 @@ const money = (n) => `$${Number(n).toFixed(2)}`
         align-items: center;
         gap: var(--space-2);
         padding: 0.25rem 0;
+    }
+
+    .was {
+        margin-right: 0.35rem;
+        color: var(--text-muted);
+    }
+
+    .disc-tag {
+        margin-left: 0.35rem;
+        padding: 0.1rem 0.45rem;
+        border-radius: 999px;
+        background: var(--success-soft);
+        color: var(--success-text);
+        font-size: 0.75rem;
+    }
+
+    .saved {
+        display: flex;
+        justify-content: space-between;
+        margin: 0.25rem 0;
+        color: var(--success-text);
     }
 </style>

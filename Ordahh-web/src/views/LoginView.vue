@@ -79,7 +79,7 @@ async function submit() {
     input {
         padding: 0.6rem;
         font-size: 1rem;
-        border: 1px solid #bbb;
+        border: 1px solid var(--border-strong);
         border-radius: 6px;
     }
 
@@ -87,8 +87,8 @@ async function submit() {
         min-height: 48px;
         font-size: 1rem;
         font-weight: 600;
-        color: #fff;
-        background: #1565c0;
+        color: var(--on-blue);
+        background: var(--blue);
         border: none;
         border-radius: 8px;
         cursor: pointer;
@@ -100,7 +100,7 @@ async function submit() {
         }
 
     .error {
-        color: #b00020;
+        color: var(--error-text);
         margin: 0;
     }
 </style>

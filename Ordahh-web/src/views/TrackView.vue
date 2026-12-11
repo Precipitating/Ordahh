@@ -30,6 +30,15 @@ const currentStep = computed(() =>
       steps.findIndex(s => s.status === order.value?.status)
 )
 
+const saved = computed(() =>
+    (order.value?.items ?? []).reduce(
+        (sum, l) => l.originalUnitPrice != null
+            ? sum + (Math.round(l.originalUnitPrice * 100) - Math.round(l.unitPrice * 100)) * l.quantity
+            : sum,
+        0
+    ) / 100
+)
+
 const connection = new signalR.HubConnectionBuilder()
       .withUrl(`${API_URL}/hubs/tracking`)
       .withAutomaticReconnect()
@@ -118,7 +127,7 @@ onUnmounted(() => {
                 <p class="refund-title">{{ order.refundState }}</p>
 
                 <p v-if="order.refundState === 'Refunded' && order.refundedAt" class="muted">
-                    Refunded on {{ new Date(order.refundedAt).toLocaleString()}}. <br/>
+                    Refunded on {{ new Date(order.refundedAt).toLocaleString()}}. <br />
                     Your bank may take a few days to show it.
                 </p>
                 <p v-else class="muted">
@@ -131,9 +140,15 @@ onUnmounted(() => {
             <ul class="lines">
                 <li v-for="line in order.items" :key="line.menuItemId">
                     {{ line.quantity }}x {{ line.name }}
+                    <span v-if="line.discountName" class="deal-tag">{{ line.discountName }}</span>
+                    <span class="line-money">
+                        <s v-if="line.originalUnitPrice != null">${{ (line.originalUnitPrice * line.quantity).toFixed(2) }}</s>
+                        ${{ (line.unitPrice * line.quantity).toFixed(2) }}
+                    </span>
                 </li>
             </ul>
 
+            <p v-if="saved > 0" class="saved">You saved ${{ saved.toFixed(2) }}</p>
             <p class="total">Total: <strong>${{ order.total.toFixed(2) }}</strong></p>
         </section>
     </main>
@@ -147,51 +162,51 @@ onUnmounted(() => {
     }
 
     .error {
-        color: #b00020;
+        color: var(--error-text);
     }
 
     .order {
-        border: 1px solid #ddd;
-        border-left: 6px solid #9e9e9e;
+        border: 1px solid var(--border);
+        border-left: 6px solid var(--st-neutral);
         border-radius: 8px;
         padding: 1rem 1.25rem;
     }
 
     .status-Received {
-        border-left-color: #e65100;
+        border-left-color: var(--st-received);
     }
 
     .status-Preparing {
-        border-left-color: #1565c0;
+        border-left-color: var(--blue);
     }
 
     .status-Completed {
-        border-left-color: #2e7d32;
+        border-left-color: var(--st-done);
     }
 
     .status-Cancelled {
-        border-left-color: #9e9e9e;
+        border-left-color: var(--st-neutral);
     }
 
     .status-PendingPayment {
-        border-left-color: #f9a825;
+        border-left-color: var(--st-pending);
     }
 
     .where {
         margin: -0.5rem 0 1rem;
-        color: #666;
+        color: var(--text-muted);
         font-weight: 600;
     }
 
     .refund-box {
         padding: 0.75rem 1rem;
         margin-bottom: 1rem;
-        background: #fff8e1;
+        background: var(--notice-bg);
         border-radius: 8px;
     }
 
         .refund-box.refunded {
-            background: #e8f5e9;
+            background: var(--notice-ok-bg);
         }
 
     .refund-title {
@@ -201,22 +216,22 @@ onUnmounted(() => {
 
     .muted {
         margin: 0;
-        color: #666;
+        color: var(--text-muted);
         font-size: 0.9rem;
     }
 
     .payment-box {
         padding: 0.75rem 1rem;
         margin-bottom: 1rem;
-        background: #fff8e1;
+        background: var(--notice-bg);
         border-radius: 8px;
     }
 
     .pay-link {
         display: inline-block;
         padding: 0.6rem 1.2rem;
-        background: #1565c0;
-        color: #fff;
+        background: var(--blue);
+        color: var(--on-blue);
         border-radius: 8px;
         text-decoration: none;
         font-weight: 600;
@@ -241,13 +256,13 @@ onUnmounted(() => {
             padding: 0.5rem 0.25rem;
             text-align: center;
             font-size: 0.9rem;
-            border-bottom: 4px solid #ddd;
-            color: #888;
+            border-bottom: 4px solid var(--border-strong);
+            color: var(--text-muted);
         }
 
             .steps li.done {
-                border-bottom-color: #1565c0;
-                color: #222;
+                border-bottom-color: var(--blue);
+                color: var(--page-text);
             }
 
             .steps li.current {
@@ -255,7 +270,7 @@ onUnmounted(() => {
             }
 
     .placed {
-        color: #666;
+        color: var(--text-muted);
         margin: 0 0 0.75rem;
     }
 
@@ -267,5 +282,31 @@ onUnmounted(() => {
     .total {
         font-size: 1.1rem;
         margin: 0;
+    }
+
+    .deal-tag {
+        margin-left: 0.4rem;
+        padding: 0.05rem 0.45rem;
+        border-radius: 999px;
+        background: var(--notice-ok-bg);
+        color: var(--success-text);
+        font-size: 0.75rem;
+        font-weight: 700;
+    }
+
+    .line-money {
+        margin-left: 0.6rem;
+        color: var(--page-text);
+    }
+
+        .line-money s {
+            margin-right: 0.3rem;
+            color: var(--text-muted);
+        }
+
+    .saved {
+        margin: 0 0 0.35rem;
+        color: var(--success-text);
+        font-weight: 600;
     }
 </style>

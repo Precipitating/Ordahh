@@ -161,6 +161,25 @@ public class StaffReportsController : ControllerBase
             select new { i.MenuItemId, Name = i.MenuItem!.Name, i.Quantity, i.UnitPrice })
             .ToListAsync();
 
+        // discounts given on paid orders (the same orders that make up gross)
+        var discountLines = await (
+            from i in _db.OrderItems.AsNoTracking()
+            where i.Order!.PaidAt != null && i.Order.PaidAt >= start && i.Order.PaidAt < end
+                && i.OriginalUnitPrice != null
+            select new { i.OrderId, i.Quantity, i.UnitPrice, i.DiscountName, Original = i.OriginalUnitPrice!.Value })
+            .ToListAsync();
+
+        var discountsGiven = discountLines.Sum(l => (l.Original - l.UnitPrice) * l.Quantity);
+        var discountedOrders = discountLines.Select(l => l.OrderId).Distinct().Count();
+        var byDiscount = discountLines
+            .GroupBy(l => l.DiscountName ?? "Discount")
+            .Select(g => new DiscountUseDto(
+                g.Key,
+                g.Sum(l => l.Quantity),
+                g.Sum(l => (l.Original - l.UnitPrice) * l.Quantity)))
+            .OrderByDescending(x => x.Amount)
+            .ToList();
+
         DateTime Local(DateTime utc) => utc.AddMinutes(offset).Date;
 
         var days = new List<SalesDayDto>();
@@ -210,6 +229,9 @@ public class StaffReportsController : ControllerBase
             abandoned,
             days,
             topItems,
-            byType));
+            byType,
+            discountsGiven,
+            discountedOrders,
+            byDiscount));
     }
 }

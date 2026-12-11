@@ -6,8 +6,10 @@ import MenuItem from '../components/MenuItem.vue'
 import { useRecentOrdersStore } from '../stores/recentOrders'
 import { API_URL, readError } from '../api'
 import { useRoute } from 'vue-router'
+import { useNow, formatEnds } from '../composables/useDeals'
 const cart = useCartStore()
-
+const now = useNow()
+const dealEnds = (d) => formatEnds(d.endsAt, now.value)
 const menu = ref([])
 const recent = useRecentOrdersStore()
 const loading = ref(true)
@@ -49,66 +51,99 @@ let attemptKey = null
 watch(() => cart.items, () => { attemptKey = null }, { deep: true })
 
 async function loadMenu() {
-        try {
-            const response = await fetch(`${API_URL}/api/menu`)
-            if (!response.ok) throw new Error(`Server returned ${response.status}`)
-            menu.value = await response.json()
-            error.value = ''
-            cart.syncWithMenu(menu.value)
-        } catch (e) {
-            // on a background refresh, keep showing the old menu instead of an error
-            if (menu.value.length === 0) error.value = 'Could not load the menu.'
-            console.error(e)
-        } finally {
-            loading.value = false
-        }
+    try {
+        const response = await fetch(`${API_URL}/api/menu`)
+        if (!response.ok) throw new Error(`Server returned ${response.status}`)
+        menu.value = await response.json()
+        error.value = ''
+        cart.syncWithMenu(menu.value)
+        scheduleExpiryRefresh()
+    } catch (e) {
+        // on a background refresh, keep showing the old menu instead of an error
+        if (menu.value.length === 0) error.value = 'Could not load the menu.'
+        console.error(e)
+    } finally {
+        loading.value = false
+    }
 }
 
 const connection = new signalR.HubConnectionBuilder()
-        .withUrl(`${API_URL}/hubs/menu`)
-        .withAutomaticReconnect()
-        .build()
+    .withUrl(`${API_URL}/hubs/menu`)
+    .withAutomaticReconnect()
+    .build()
 
 // several changes in a burst (a rush of orders) should cause one refetch
 let refreshTimer
 function scheduleRefresh() {
-        clearTimeout(refreshTimer)
-        refreshTimer = setTimeout(loadMenu, 500)
+    clearTimeout(refreshTimer)
+    refreshTimer = setTimeout(loadMenu, 500)
+}
+
+// a discount can end while the page is open: refetch just after the soonest end
+let expiryTimer
+function scheduleExpiryRefresh() {
+    clearTimeout(expiryTimer)
+    const ends = menu.value
+        .flatMap(c => c.items)
+        .map(i => (i.discountEndsAt ? new Date(i.discountEndsAt).getTime() : null))
+        .filter(t => t !== null && t > Date.now())
+    if (ends.length === 0) return
+
+    const wait = Math.min(...ends) - Date.now() + 1500
+    // far-off ends are covered by the poll below
+    if (wait < 2 * 60 * 60 * 1000) expiryTimer = setTimeout(loadMenu, wait)
+}
+
+// discounts can also START while the page is open, and the menu does not say when,
+// so check every minute while the tab is visible and again when the customer comes back
+const POLL_MS = 60 * 1000
+let pollTimer
+function onVisible() {
+    if (document.visibilityState === 'visible') loadMenu()
 }
 
 // if the selected category disappears (all its items archived), go back to "All"
 watch(menu, (m) => {
-        if (selectedCategory.value !== null && !m.some(c => c.id === selectedCategory.value)) {
-            selectedCategory.value = null
-        }
+    if (selectedCategory.value !== null && !m.some(c => c.id === selectedCategory.value)) {
+        selectedCategory.value = null
+    }
 })
 
 onMounted(async () => {
-        window.addEventListener('keydown', onKeydown)
+    window.addEventListener('keydown', onKeydown)
+    document.addEventListener('visibilitychange', onVisible)
+    pollTimer = setInterval(onVisible, POLL_MS)
 
-        connection.on('MenuChanged', scheduleRefresh)
-        connection.onreconnected(loadMenu)   // events sent while disconnected were missed
+    connection.on('MenuChanged', scheduleRefresh)
+    connection.onreconnected(loadMenu)   // events sent while disconnected were missed
 
-        // connect first, then load, so a change in between can't be missed
-        try {
-            await connection.start()
-        } catch (e) {
-            console.error('Live menu unavailable', e)
-        }
-        await loadMenu()
+    // connect first, then load, so a change in between can't be missed
+    try {
+        await connection.start()
+    } catch (e) {
+        console.error('Live menu unavailable', e)
+    }
+    await loadMenu()
 })
 
 onUnmounted(() => {
-        window.removeEventListener('keydown', onKeydown)
-        clearTimeout(refreshTimer)
-        connection.stop()
+    window.removeEventListener('keydown', onKeydown)
+    document.removeEventListener('visibilitychange', onVisible)
+    clearInterval(pollTimer)
+    clearTimeout(refreshTimer)
+    clearTimeout(expiryTimer)
+    connection.stop()
 })
 
 
-// Adjusting format for the POST request
-const reshapeList = (list) =>
-{
-        return{ items: list.map(item => ({menuItemId: item.id, quantity: item.quantity})) }
+const reshapeList = (list) => {
+    return {
+        items: list.map(item => ({
+            menuItemId: item.id,
+            quantity: item.quantity,
+            expectedUnitPrice: item.price,
+        })),
+    }
 }
 
 const filteredMenu = computed(() => {
@@ -139,6 +174,32 @@ const totalMenuItems = computed(() =>
 
 const payLabel = computed(() =>
         submitting.value ? 'Opening payment...' : `Pay $${cart.total.toFixed(2)}`
+)
+
+// every discount currently running, one chip each
+const deals = computed(() => {
+    const byName = new Map()
+    for (const category of menu.value) {
+        for (const item of category.items) {
+            if (item.discountName && !byName.has(item.discountName)) {
+                byName.set(item.discountName, {
+                    name: item.discountName,
+                    label: item.discountLabel,
+                    endsAt: item.discountEndsAt,
+                })
+            }
+        }
+    }
+    return [...byName.values()]
+})
+
+const confirmationSaved = computed(() =>
+    (confirmation.value?.items ?? []).reduce(
+        (sum, l) => l.originalUnitPrice != null
+            ? sum + (Math.round(l.originalUnitPrice * 100) - Math.round(l.unitPrice * 100)) * l.quantity
+            : sum,
+        0
+    ) / 100
 )
 
 function retryLoad() {
@@ -181,6 +242,14 @@ async function placeOrder() {
 
             if (response.status === 429) {
                 orderError.value = 'Too many orders from this device. Please wait a minute and try again.'
+                return
+            }
+
+            if (response.status === 409) {
+                // a price or the stock changed: say so, then refresh so the cart shows what is true now
+                orderError.value = await readError(response, 'Something in your order changed. Please review it.')
+                attemptKey = null
+                await loadMenu()
                 return
             }
 
@@ -229,6 +298,13 @@ async function placeOrder() {
                        placeholder="Search dishes" aria-label="Search the menu" />
             </div>
         </header>
+
+        <div v-if="deals.length" class="deals" role="region" aria-label="Current deals">
+            <span v-for="d in deals" :key="d.name" class="deal-chip">
+                {{ d.name }} &middot; {{ d.label }}
+                <small v-if="dealEnds(d)" aria-live="off">{{ dealEnds(d) }}</small>
+            </span>
+        </div>
 
         <div class="menu-grid">
             <!-- category tabs -->
@@ -327,9 +403,15 @@ async function placeOrder() {
                             <div class="line-info">
                                 <span class="line-name">{{ line.name }}</span>
                                 <span v-if="line.unavailable" class="line-error">No longer available. Please remove it.</span>
+                                <span v-if="line.discountName && !line.unavailable" class="tag tag-deal">
+                                    {{ line.discountName }} &middot; {{ line.discountLabel }}
+                                </span>
                                 <span v-if="line.lowStock && !line.unavailable" class="tag tag-low">Low stock</span>
                             </div>
-                            <span class="line-price">${{ (line.price * line.quantity).toFixed(2) }}</span>
+                            <span class="line-price">
+                                <s v-if="line.originalPrice != null" class="was">${{ (line.originalPrice * line.quantity).toFixed(2) }}</s>
+                                ${{ (line.price * line.quantity).toFixed(2) }}
+                            </span>
 
                             <div class="stepper" role="group" :aria-label="`Quantity of ${line.name}`">
                                 <button class="step-btn" aria-label="Decrease quantity"
@@ -345,6 +427,11 @@ async function placeOrder() {
                             </div>
                         </li>
                     </ul>
+
+                    <div v-if="cart.savings > 0" class="savings">
+                        <p class="sum-row"><span>Subtotal</span><span>${{ cart.subtotal.toFixed(2) }}</span></p>
+                        <p class="sum-row"><span>Discounts</span><span>-${{ cart.savings.toFixed(2) }}</span></p>
+                    </div>
 
                     <p class="cart-total">
                         <span>Total</span>
@@ -403,6 +490,7 @@ async function placeOrder() {
                 <div class="toast-text">
                     <strong>Order placed</strong>
                     <span>Total ${{ confirmation.total.toFixed(2) }}</span>
+                    <span v-if="confirmationSaved > 0" class="toast-saved">You saved ${{ confirmationSaved.toFixed(2) }}</span>
                     <RouterLink :to="`/track/${confirmation.trackingCode}`">Track your order</RouterLink>
                 </div>
                 <button class="toast-close" aria-label="Dismiss" @click="confirmation = null">&times;</button>
@@ -434,6 +522,11 @@ async function placeOrder() {
         --m-success-soft: var(--success-soft, #dcfce7);
         --m-warning: var(--warning, #b45309);
         --m-warning-soft: var(--warning-soft, #fef3c7);
+        --m-on-accent: var(--on-accent, #fff);
+        --m-danger-border: var(--danger-border, #fecaca);
+        --m-danger-text: var(--danger-text, #991b1b);
+        --m-success-border: var(--success-border, #bbf7d0);
+        --m-success-text: var(--success-text, #166534);
         max-width: 1320px;
         margin: 0 auto;
         padding: 1.5rem 1rem 6rem;
@@ -576,7 +669,7 @@ async function placeOrder() {
             .menu-page .cat-btn.active:hover:not(:disabled) {
                 background: var(--m-accent);
                 border-color: var(--m-accent);
-                color: #fff;
+                color: var(--m-on-accent);
             }
 
         .menu-page .cat-count {
@@ -591,8 +684,8 @@ async function placeOrder() {
         }
 
         .menu-page .cat-btn.active .cat-count {
-            background: rgba(255, 255, 255, 0.25);
-            color: #fff;
+            background: color-mix(in srgb, var(--m-on-accent) 25%, transparent);
+            color: var(--m-on-accent);
         }
 
         /* dishes */
@@ -632,7 +725,7 @@ async function placeOrder() {
         .menu-page .skeleton {
             height: 116px;
             border-radius: 18px;
-            background: linear-gradient(90deg, #eee9e1 25%, #f6f2ec 37%, #eee9e1 63%);
+            background: linear-gradient(90deg, var(--m-surface-2) 25%, var(--m-border) 37%, var(--m-surface-2) 63%);
             background-size: 400% 100%;
             animation: shimmer 1.3s ease infinite;
         }
@@ -719,7 +812,7 @@ async function placeOrder() {
         padding: 0 0.55rem;
         border-radius: 999px;
         background: var(--m-accent);
-        color: #fff;
+        color: var(--m-on-accent);
         font-size: 0.85rem;
         font-weight: 700;
         text-align: center;
@@ -949,7 +1042,7 @@ async function placeOrder() {
         border: none;
         border-radius: 14px;
         background: var(--m-accent);
-        color: #fff;
+        color: var(--m-on-accent);
         font: inherit;
         font-size: 1.05rem;
         font-weight: 700;
@@ -960,7 +1053,7 @@ async function placeOrder() {
         .menu-page .pay-btn:hover:not(:disabled) {
             background: var(--m-accent-hover);
             border-color: transparent;
-            color: #fff;
+            color: var(--m-on-accent);
         }
 
         .menu-page .pay-btn:disabled {
@@ -995,8 +1088,8 @@ async function placeOrder() {
 
     .menu-page .notice-error {
         background: var(--m-danger-soft);
-        border-color: #fecaca;
-        color: #991b1b;
+        border-color: var(--m-danger-border);
+        color: var(--m-danger-text);
     }
 
     /* "View order" button: reopens the drawer, and the way in on small screens */
@@ -1013,7 +1106,7 @@ async function placeOrder() {
         border: none;
         border-radius: 999px;
         background: var(--m-accent);
-        color: #fff;
+        color: var(--m-on-accent);
         font: inherit;
         font-weight: 700;
         box-shadow: 0 10px 30px rgba(194, 65, 12, 0.35);
@@ -1023,7 +1116,7 @@ async function placeOrder() {
         .menu-page .cart-fab:hover:not(:disabled) {
             background: var(--m-accent-hover);
             border-color: transparent;
-            color: #fff;
+            color: var(--m-on-accent);
         }
 
     .menu-page .fab-label {
@@ -1057,9 +1150,9 @@ async function placeOrder() {
         max-width: min(360px, calc(100vw - 2rem));
         padding: 0.9rem 1rem;
         background: var(--m-success-soft);
-        border: 1px solid #bbf7d0;
+        border: 1px solid var(--m-success-border);
         border-radius: 16px;
-        color: #166534;
+        color: var(--m-success-text);
         box-shadow: 0 10px 30px rgba(31, 35, 40, 0.18);
     }
 
@@ -1069,7 +1162,7 @@ async function placeOrder() {
     }
 
         .menu-page .toast-text a {
-            color: #166534;
+            color: var(--m-success-text);
             font-weight: 700;
         }
 
@@ -1082,7 +1175,7 @@ async function placeOrder() {
         border: none;
         border-radius: 50%;
         background: transparent;
-        color: #166534;
+        color: var(--m-success-text);
         font: inherit;
         font-size: 1.3rem;
         line-height: 1;
@@ -1090,9 +1183,9 @@ async function placeOrder() {
     }
 
         .menu-page .toast-close:hover:not(:disabled) {
-            background: rgba(22, 101, 52, 0.12);
+            background: color-mix(in srgb, var(--m-success-text) 14%, transparent);
             border-color: transparent;
-            color: #166534;
+            color: var(--m-success-text);
         }
 
     .menu-page .scrim {
@@ -1231,4 +1324,68 @@ async function placeOrder() {
         }
     }
 
+    /* discounts */
+    .menu-page .deals {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.6rem;
+        margin: 0 0 1.25rem;
+    }
+
+    .menu-page .deal-chip {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 0.5rem;
+        padding: 0.45rem 0.9rem;
+        border-radius: 999px;
+        background: var(--m-success-soft);
+        color: var(--m-success);
+        font-size: 0.9rem;
+        font-weight: 700;
+    }
+
+        .menu-page .deal-chip small {
+            font-weight: 600;
+            opacity: 0.85;
+        }
+
+    .menu-page .tag-deal {
+        background: var(--m-success-soft);
+        color: var(--m-success);
+    }
+
+    .menu-page .was {
+        margin-right: 0.35rem;
+        color: var(--m-muted);
+        font-weight: 500;
+        text-decoration: line-through;
+    }
+
+    .menu-page .savings {
+        margin: 1rem 0 0;
+        padding: 0.6rem 0.85rem;
+        border-radius: 12px;
+        background: var(--m-success-soft);
+        color: var(--m-success);
+    }
+
+    .menu-page .sum-row {
+        display: flex;
+        justify-content: space-between;
+        margin: 0.15rem 0;
+    }
+
+        .menu-page .sum-row:last-child {
+            font-weight: 700;
+        }
+
+    .menu-page .notice-warn {
+        background: var(--m-warning-soft);
+        color: var(--m-warning);
+    }
+
+    .menu-page .toast-saved {
+        color: var(--m-success-text);
+        font-weight: 700;
+    }
 </style>

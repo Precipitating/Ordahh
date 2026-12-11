@@ -1,4 +1,5 @@
 namespace Ordahh.Api.Models;
+
 public class OrderItem
 {
     public int Id { get; set; }
@@ -8,8 +9,10 @@ public class OrderItem
 
     public decimal UnitPrice { get; set; }
 
+    // null when no discount was applied (and for all older orders)
+    public decimal? OriginalUnitPrice { get; set; }
+    public string? DiscountName { get; set; }
+
     public int MenuItemId { get; set; }
     public MenuItem? MenuItem { get; set; }
-
-
 }

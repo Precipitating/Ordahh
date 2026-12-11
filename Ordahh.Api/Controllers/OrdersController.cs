@@ -25,6 +25,8 @@ public class OrdersController : ControllerBase
     private readonly PaymentService _paymentService;
     private readonly IConfiguration _config;
 
+    private readonly DiscountService _discounts;
+
     public OrdersController(
         AppDBContext db,
         IHubContext<OrdersHub> hub,
@@ -33,7 +35,8 @@ public class OrdersController : ControllerBase
         MenuNotifier menu,
         PaymentService paymentService,
         IPaymentGateway payments,
-        IConfiguration config)
+        IConfiguration config,
+        DiscountService discountService)
     {
         _db = db;
         _hub = hub;
@@ -43,6 +46,7 @@ public class OrdersController : ControllerBase
         _payments = payments;
         _paymentService = paymentService;
         _config = config;
+        _discounts = discountService;
     }
 
     private static readonly Dictionary<OrderStatus, OrderStatus[]> AllowedMoves = new()
@@ -292,7 +296,17 @@ public class OrdersController : ControllerBase
         if (shortLines.Count > 0)
             return BadRequest($"Not enough stock: {string.Join("; ", shortLines)}");
 
-        // 4. Build the order from DATABASE prices
+        // 4. Price every line from DATABASE prices, with the best active discount applied
+        var activeDiscounts = await _discounts.GetActiveAsync(DateTime.UtcNow);
+        var quotes = menuItems.ToDictionary(
+            m => m.Id,
+            m => DiscountService.Quote(m.Price, m.Id, m.CategoryId, activeDiscounts));
+
+        // the customer must only be charged prices they have seen
+        if (request.Items.Any(i => i.ExpectedUnitPrice != null
+                                   && i.ExpectedUnitPrice != quotes[i.MenuItemId].UnitPrice))
+            return Conflict("Some prices have changed. Please review your cart and try again.");
+
         var order = new Order
         {
             CreatedAt = DateTime.UtcNow,
@@ -309,12 +323,14 @@ public class OrdersController : ControllerBase
 
         foreach (var line in lines)
         {
-            var menuItem = menuItems.First(mi => mi.Id == line.MenuItemId);
+            var quote = quotes[line.MenuItemId];
             order.Items.Add(new OrderItem
             {
-                MenuItemId = menuItem.Id,
+                MenuItemId = line.MenuItemId,
                 Quantity = line.Quantity,
-                UnitPrice = menuItem.Price
+                UnitPrice = quote.UnitPrice,
+                OriginalUnitPrice = quote.OriginalPrice,
+                DiscountName = quote.DiscountName
             });
         }
 
@@ -335,7 +351,9 @@ public class OrdersController : ControllerBase
             var trackUrl = $"{baseUrl}/track/{order.TrackingCode}";
             var paymentLines = order.Items
                 .Select(oi => new PaymentLine(
-                    names[oi.MenuItemId],
+                    oi.DiscountName != null
+                        ? $"{names[oi.MenuItemId]} ({oi.DiscountName})"
+                        : names[oi.MenuItemId],
                     (long)Math.Round(oi.UnitPrice * 100m, MidpointRounding.AwayFromZero),
                     oi.Quantity))
                 .ToList();
@@ -414,7 +432,9 @@ public class OrdersController : ControllerBase
                 Name = names[oi.MenuItemId],
                 MenuItemId = oi.MenuItemId,
                 Quantity = oi.Quantity,
-                UnitPrice = oi.UnitPrice
+                UnitPrice = oi.UnitPrice,
+                OriginalUnitPrice = oi.OriginalUnitPrice,
+                DiscountName = oi.DiscountName
             }).ToList(),
             OrderType = order.OrderType,
             TableLabel = order.TableLabel,

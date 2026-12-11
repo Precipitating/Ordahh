@@ -123,6 +123,7 @@ onMounted(load)
                         <div class="stat"><strong>{{ money(sales.refunded) }}</strong><span>refunded ({{ sales.refundedOrders }})</span></div>
                         <div class="stat"><strong>{{ sales.paidOrders }}</strong><span>paid orders</span></div>
                         <div class="stat"><strong>{{ money(sales.averageOrder) }}</strong><span>average order</span></div>
+                        <div class="stat"><strong>{{ money(sales.discountsGiven) }}</strong><span>discounts ({{ sales.discountedOrders }} orders)</span></div>
                         <div class="stat"><strong>{{ sales.abandonedPayments }}</strong><span>unpaid, expired</span></div>
                     </div>
 
@@ -166,6 +167,23 @@ onMounted(load)
                                 </table>
                             </div>
                         </div>
+
+                        <template v-if="sales.byDiscount.length">
+                            <h3>Discounts used</h3>
+                            <p class="muted">Paid orders, including ones refunded later.</p>
+                            <div class="table-wrap">
+                                <table>
+                                    <thead><tr><th>Discount</th><th class="num">Units</th><th class="num">Given</th></tr></thead>
+                                    <tbody>
+                                        <tr v-for="d in sales.byDiscount" :key="d.name">
+                                            <td>{{ d.name }}</td>
+                                            <td class="num">{{ d.units }}</td>
+                                            <td class="num">{{ money(d.amount) }}</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </template>
 
                         <div>
                             <h3>Dine-in and takeaway</h3>

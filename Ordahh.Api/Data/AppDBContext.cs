@@ -38,6 +38,12 @@ public class AppDBContext : DbContext
             .WithMany()
             .HasForeignKey(oi => oi.MenuItemId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<Discount>().Property(d => d.Name).HasMaxLength(60);
+        modelBuilder.Entity<Discount>().HasOne<MenuItem>().WithMany()
+            .HasForeignKey(d => d.MenuItemId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<Discount>().HasOne<Category>().WithMany()
+            .HasForeignKey(d => d.CategoryId).OnDelete(DeleteBehavior.Cascade);
     }
     public AppDBContext(DbContextOptions<AppDBContext> options) : base(options)
     {
@@ -48,4 +54,6 @@ public class AppDBContext : DbContext
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
     public DbSet<User> Users => Set<User>();
     public DbSet<OrderEvent> OrderEvents => Set<OrderEvent>();
+
+    public DbSet<Discount> Discounts => Set<Discount>();
 }

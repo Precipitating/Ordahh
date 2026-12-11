@@ -25,6 +25,8 @@ public class FakePaymentGateway : IPaymentGateway
     // makes GetSessionAsync throw, to simulate Stripe being unreachable
     public Exception? SessionLookupException { get; set; }
 
+    public ConcurrentBag<IReadOnlyList<PaymentLine>> Lines { get; } = new();
+
     public volatile bool Fail;
 
     public Task<PaymentSession> CreateCheckoutAsync(
@@ -32,6 +34,7 @@ public class FakePaymentGateway : IPaymentGateway
         string successUrl, string cancelUrl, DateTime expiresAtUtc)
     {
         if (Fail) throw new InvalidOperationException("Simulated Stripe outage");
+        Lines.Add(lines);
 
         var id = $"cs_test_{Guid.NewGuid():N}";
         Created.Add(id);

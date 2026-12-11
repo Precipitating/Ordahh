@@ -1,108 +1,65 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { computed } from 'vue'
+import { useTheme } from '../composables/useTheme'
 
-defineProps({
-        order: { type: Object, required: true },
-        busy: Boolean,
-        error: { type: String, default: '' },
-})
-const emit = defineEmits(['confirm', 'close'])
+const { preference, cycle } = useTheme()
 
-const reasons = [
-        { value: 'CustomerChangedMind', label: 'Customer changed their mind' },
-        { value: 'KitchenError', label: 'Kitchen error' },
-        { value: 'OutOfStock', label: 'Item out of stock' },
-        { value: 'WrongOrder', label: 'Wrong or mistaken order' },
-        { value: 'Duplicate', label: 'Duplicate order' },
-        { value: 'Other', label: 'Other (note required)' },
-]
-
-const reason = ref('')
-const note = ref('')
-const select = ref(null)
-
-const valid = computed(() =>
-        reason.value !== '' && (reason.value !== 'Other' || note.value.trim().length >= 3)
+const label = computed(() =>
+        ({ system: 'Auto', dark: 'Dark', light: 'Light' })[preference.value]
 )
-
-function submit() {
-        if (!valid.value) return
-        emit('confirm', { reason: reason.value, note: note.value.trim() || null })
-}
-
-onMounted(() => select.value?.focus())
 </script>
 
 <template>
-    <div class="backdrop" @click.self="emit('close')" @keydown.esc="emit('close')">
-        <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="cancel-title">
-            <h3 id="cancel-title">Cancel order #{{ order.id }}?</h3>
-
-            <p v-if="order.status === 'Preparing'" class="alert alert-warning">
-                This order is already being prepared.
-            </p>
-            <p v-if="order.paidAt" class="alert alert-info">
-                It was paid, so it will be refunded automatically.
-            </p>
-
-            <label class="field">
-                Reason
-                <select ref="select" v-model="reason">
-                    <option value="" disabled>Choose a reason</option>
-                    <option v-for="r in reasons" :key="r.value" :value="r.value">{{ r.label }}</option>
-                </select>
-            </label>
-
-            <label class="field">
-                Note {{ reason === 'Other' ? '(required)' : '(optional)' }}
-                <textarea v-model="note" rows="3" maxlength="300"></textarea>
-            </label>
-
-            <p v-if="error" class="alert alert-error">{{ error }}</p>
-
-            <div class="actions">
-                <button @click="emit('close')">Keep order</button>
-                <button class="btn-danger" :disabled="!valid || busy" @click="submit">
-                    {{ busy ? 'Cancelling...' : 'Cancel order' }}
-                </button>
-            </div>
-        </div>
-    </div>
+    <button class="theme-toggle" type="button"
+            :aria-label="`Colour theme: ${label}. Press to change.`"
+            @click="cycle">
+        <svg v-if="preference === 'dark'" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+        </svg>
+        <svg v-else-if="preference === 'light'" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+        </svg>
+        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 3v18" />
+            <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none" />
+        </svg>
+        <span>{{ label }}</span>
+    </button>
 </template>
 
 <style scoped>
-    .backdrop {
+    .theme-toggle {
         position: fixed;
-        inset: 0;
-        z-index: 50;
-        display: grid;
-        place-items: center;
-        padding: var(--space-4);
-        background: rgba(31, 35, 40, 0.5);
-        backdrop-filter: blur(2px);
+        left: 1rem;
+        bottom: 1rem;
+        z-index: 40;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        min-height: 36px;
+        padding: 0.35rem 0.8rem;
+        border: 1px solid var(--border-strong);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--text);
+        box-shadow: var(--shadow-sm);
+        font: inherit;
+        font-size: 0.85rem;
+        font-weight: 600;
+        cursor: pointer;
     }
 
-    .dialog {
-        display: grid;
-        gap: var(--space-3);
-        width: min(440px, 100%);
-        padding: var(--space-5);
-        box-shadow: var(--shadow);
-    }
+        .theme-toggle:hover {
+            background: var(--surface-2);
+        }
 
-    h3 {
-        margin: 0;
-        font-size: 1.2rem;
-    }
-
-    .alert {
-        margin: 0;
-    }
-
-    .actions {
-        display: flex;
-        justify-content: flex-end;
-        gap: var(--space-2);
-        margin-top: var(--space-2);
-    }
+        .theme-toggle svg {
+            width: 16px;
+            height: 16px;
+        }
 </style>

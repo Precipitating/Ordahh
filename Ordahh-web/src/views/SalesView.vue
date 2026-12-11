@@ -290,9 +290,9 @@ function money(value) {
         .period-field select {
             min-width: 150px;
             padding: 0.55rem 0.75rem;
-            border: 1px solid #bbb;
+            border: 1px solid var(--border-strong);
             border-radius: 8px;
-            background: #fff;
+            background: var(--surface);
             font: inherit;
         }
 
@@ -304,8 +304,8 @@ function money(value) {
 
     .card {
         padding: 1.1rem;
-        background: #fff;
-        border: 1px solid #e0e0e0;
+        background: var(--surface);
+        border: 1px solid var(--border);
         border-radius: 10px;
     }
 
@@ -316,7 +316,7 @@ function money(value) {
     }
 
     .card-label {
-        color: #666;
+        color: var(--text-muted);
         font-size: 0.9rem;
         font-weight: 600;
     }
@@ -327,7 +327,7 @@ function money(value) {
 
     .card-description,
     .muted {
-        color: #888;
+        color: var(--text-muted);
         font-size: 0.85rem;
     }
 
@@ -365,22 +365,22 @@ function money(value) {
     }
 
     .axis {
-        stroke: #ccc;
+        stroke: var(--border-strong);
         stroke-width: 1;
     }
 
     .tick {
         font-size: 10px;
-        fill: #777;
+        fill: var(--text-muted);
     }
 
     .bar {
-        fill: #1565c0;
+        fill: var(--blue);
         transition: fill 0.15s;
     }
 
         .bar:hover {
-            fill: #0d47a1;
+            fill: var(--blue-strong);
         }
 
     .table-wrap {
@@ -396,11 +396,11 @@ function money(value) {
     td {
         padding: 0.75rem 0.6rem;
         text-align: left;
-        border-bottom: 1px solid #eee;
+        border-bottom: 1px solid var(--border);
     }
 
     th {
-        color: #666;
+        color: var(--text-muted);
         font-size: 0.85rem;
         font-weight: 600;
     }
@@ -414,7 +414,7 @@ function money(value) {
     }
 
     .empty {
-        color: #888;
+        color: var(--text-muted);
         margin: 0;
         padding: 1rem 0;
     }
@@ -426,13 +426,13 @@ function money(value) {
     .loading {
         text-align: center;
         padding: 2rem;
-        color: #888;
+        color: var(--text-muted);
     }
 
     .alert-error {
-        color: #b00020;
-        background: #fff1f1;
-        border: 1px solid #efcaca;
+        color: var(--error-text);
+        background: var(--error-soft);
+        border: 1px solid var(--error-border);
         border-radius: 8px;
         padding: 0.8rem 1rem;
     }

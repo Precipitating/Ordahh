@@ -16,6 +16,7 @@ function logout() {
         <RouterLink to="/staff/sales">Sales</RouterLink>
         <RouterLink to="/staff/history">History</RouterLink>
         <RouterLink to="/staff/attention">Attention</RouterLink>
+        <RouterLink to="/staff/discounts">Discounts</RouterLink>
         <RouterLink to="/staff/reports">Reports</RouterLink>
 
         <button v-if="auth.isLoggedIn" class="logout" @click="logout">Log out</button>
@@ -33,25 +34,25 @@ function logout() {
 
         .staff-nav a {
             padding: 0.4rem 1rem;
-            border: 1px solid #bbb;
+            border: 1px solid var(--border-strong);
             border-radius: 999px;
-            color: #222;
+            color: var(--page-text);
             text-decoration: none;
         }
 
             .staff-nav a.router-link-exact-active {
-                background: #1565c0;
-                border-color: #1565c0;
-                color: #fff;
+                background: var(--blue);
+                border-color: var(--blue);
+                color: var(--on-blue);
             }
 
     .logout {
         margin-left: auto;
         padding: 0.4rem 1rem;
         font-size: 1rem;
-        border: 1px solid #bbb;
+        border: 1px solid var(--border-strong);
         border-radius: 999px;
-        background: #fff;
+        background: var(--surface);
         cursor: pointer;
     }
 </style>

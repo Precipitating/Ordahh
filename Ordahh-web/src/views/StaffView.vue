@@ -402,7 +402,7 @@ async function retryRefund(order) {
 
     .column {
         padding: var(--space-3);
-        background: #efece6;
+        background: var(--column-bg);
         border-radius: var(--radius-lg);
     }
 
