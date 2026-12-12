@@ -39,6 +39,15 @@ public class AppDBContext : DbContext
             .HasForeignKey(oi => oi.MenuItemId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        modelBuilder.Entity<Customer>().Property(c => c.Email).HasMaxLength(254);
+        modelBuilder.Entity<Customer>().HasIndex(c => c.Email).IsUnique();
+        modelBuilder.Entity<AccountToken>().HasIndex(t => t.TokenHash).IsUnique();
+        modelBuilder.Entity<AccountToken>().HasOne<Customer>().WithMany()
+            .HasForeignKey(t => t.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<Order>().HasIndex(o => o.CustomerId);
+        modelBuilder.Entity<Order>().HasOne<Customer>().WithMany()
+            .HasForeignKey(o => o.CustomerId).OnDelete(DeleteBehavior.SetNull);
+
         modelBuilder.Entity<Discount>().Property(d => d.Name).HasMaxLength(60);
         modelBuilder.Entity<Discount>().HasOne<MenuItem>().WithMany()
             .HasForeignKey(d => d.MenuItemId).OnDelete(DeleteBehavior.Cascade);
@@ -56,4 +65,7 @@ public class AppDBContext : DbContext
     public DbSet<OrderEvent> OrderEvents => Set<OrderEvent>();
 
     public DbSet<Discount> Discounts => Set<Discount>();
+
+    public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<AccountToken> AccountTokens => Set<AccountToken>();
 }

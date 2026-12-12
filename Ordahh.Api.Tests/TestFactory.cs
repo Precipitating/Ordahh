@@ -10,6 +10,8 @@ public class TestFactory : WebApplicationFactory<Program>
 
     protected virtual int OrderLimit => 1000;
 
+    public FakeEmailSender Emails { get; } = new();
+
     protected virtual bool RequireOnline => false;
     private readonly string _databasePath = Path.Combine(
         Path.GetTempPath(),
@@ -29,6 +31,7 @@ public class TestFactory : WebApplicationFactory<Program>
         builder.UseSetting("Jwt:Issuer", "Ordahh.Tests");
         builder.UseSetting("Jwt:Audience", "Ordahh.Tests");
         builder.UseSetting("RateLimit:LoginPermitLimit", "1000");
+        builder.UseSetting("RateLimit:AccountPermitLimit", "1000");
         // Required by the database seeding process.
         builder.UseSetting("Seed:StaffUsername", "testadmin");
         builder.UseSetting("Seed:StaffPassword", "TestPassword123!");
@@ -45,6 +48,8 @@ public class TestFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<IPaymentGateway>();
             services.AddSingleton<IPaymentGateway>(Gateway);
+            services.RemoveAll<IEmailSender>();
+            services.AddSingleton<IEmailSender>(Emails);
         });
     }
 

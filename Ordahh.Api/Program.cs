@@ -6,6 +6,7 @@ using Ordahh.Api.Data;
 using Ordahh.Api.Hubs;
 using Ordahh.Api.Models;
 using Ordahh.Api.Services;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
@@ -15,6 +16,7 @@ var connectionString = builder.Configuration.GetConnectionString("Default")
     ?? "Data Source=menu.db";
 var loginLimit = builder.Configuration.GetValue<int>("RateLimit:LoginPermitLimit", 5);
 var orderLimit = builder.Configuration.GetValue<int>("RateLimit:OrderPermitLimit", 10);
+var accountLimit = builder.Configuration.GetValue<int>("RateLimit:AccountPermitLimit", 10);
 // ---- services ----
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
@@ -67,6 +69,17 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromMinutes(1),
             QueueLimit = 0
         }));
+
+    // sign-up, resend, forgot and reset: stops inbox flooding and guessing
+    options.AddPolicy("account", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = accountLimit,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
 });
 
 
@@ -108,16 +121,57 @@ builder.Services
                     context.Token = token;
                 }
                 return Task.CompletedTask;
+            },
+
+            // A customer's token stops working once their password changes or the account
+            // is deleted: the token's "tv" must still match the database.
+            OnTokenValidated = async context =>
+            {
+                var principal = context.Principal;
+                var versionClaim = principal?.FindFirst(CustomerClaims.TokenVersion)?.Value;
+                if (principal == null || versionClaim == null || !principal.IsInRole(CustomerClaims.Role))
+                    return;   // staff tokens, and guests, are not checked here
+
+                if (!int.TryParse(principal.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ||
+                    !int.TryParse(versionClaim, out var version))
+                {
+                    context.Fail("Malformed customer token.");
+                    return;
+                }
+
+                var db = context.HttpContext.RequestServices.GetRequiredService<AppDBContext>();
+                var current = await db.Customers
+                    .AsNoTracking()
+                    .Where(c => c.Id == id)
+                    .Select(c => (int?)c.TokenVersion)
+                    .FirstOrDefaultAsync();
+
+                if (current != version)
+                    context.Fail("This session is no longer valid.");
             }
         };
     });
+
 
 builder.Services.AddScoped<PaymentService>();
 builder.Services.AddSingleton<MenuNotifier>();
 builder.Services.AddSingleton<IPaymentGateway, StripePaymentGateway>();
 builder.Services.AddScoped<DiscountService>();
 builder.Services.AddHostedService<PaymentReconciler>();
-builder.Services.AddAuthorization();
+builder.Services.AddScoped<AccountTokenService>();
+
+// real emails when SMTP is configured; otherwise they are written to the log
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Email:Smtp:Host"]))
+    builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+else
+    builder.Services.AddSingleton<IEmailSender, LogEmailSender>();
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy(CustomerClaims.Policy, policy => policy
+        .RequireRole(CustomerClaims.Role)
+        .RequireClaim(CustomerClaims.TokenVersion));
+});
 
 var app = builder.Build();
 

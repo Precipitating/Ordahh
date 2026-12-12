@@ -7,7 +7,10 @@ import { useRecentOrdersStore } from '../stores/recentOrders'
 import { API_URL, readError } from '../api'
 import { useRoute } from 'vue-router'
 import { useNow, formatEnds } from '../composables/useDeals'
+import { useCustomerStore } from '../stores/customer'
+
 const cart = useCartStore()
+const account = useCustomerStore()
 const now = useNow()
 const dealEnds = (d) => formatEnds(d.endsAt, now.value)
 const menu = ref([])
@@ -23,7 +26,7 @@ const route = useRoute()
 const tableFromLink = typeof route.query.table === 'string' ? route.query.table.slice(0, 10) : ''
 const orderType = ref(tableFromLink ? 'DineIn' : null)
 const tableLabel = ref(tableFromLink)
-const customerName = ref('')
+const customerName = ref(account.profile?.displayName?.slice(0, 40) ?? '')
 
 // the cart drawer opens by itself on screens at least this wide; set to 0 to open it on phones too
 const AUTO_OPEN_MIN_WIDTH = 901
@@ -231,7 +234,11 @@ async function placeOrder() {
 
             const response = await fetch(`${API_URL}/api/orders`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attemptKey },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Idempotency-Key': attemptKey,
+                    ...(account.isLoggedIn ? { Authorization: `Bearer ${account.token}` } : {}),
+                },
                 body: JSON.stringify({
                     ...reshapeList(cart.items),
                     orderType: orderType.value,
@@ -287,6 +294,18 @@ async function placeOrder() {
     <main class="menu-page" :class="{ 'has-drawer': showDrawer }">
         <header class="page-top">
             <h1>Menu</h1>
+            <div class="acct-bar">
+                <RouterLink class="acct-link" :to="account.isLoggedIn ? '/account' : ''">
+                    {{ account.isLoggedIn ? 'Account' : '' }}
+                </RouterLink>
+                <RouterLink class="acct-link" :to="account.isLoggedIn ? '/account/orders' : '/account/login'">
+                    {{ account.isLoggedIn ? 'My orders' : 'Sign in' }}
+                </RouterLink>
+                <button v-if="account.isLoggedIn" class="acct-link"
+                        @click="account.logout(); customerName = ''">
+                    Sign out
+                </button>
+            </div>
             <p v-if="tableFromLink" class="table-note">Ordering for table {{ tableFromLink }}</p>
 
             <div class="search">
@@ -1388,4 +1407,29 @@ async function placeOrder() {
         color: var(--m-success-text);
         font-weight: 700;
     }
+
+    /* account links under the title */
+    .menu-page .acct-bar {
+        display: flex;
+        justify-content: center;
+        gap: 1.25rem;
+    }
+
+        .menu-page .acct-bar .acct-link {
+            min-height: 0;
+            padding: 0;
+            border: none;
+            background: none;
+            color: var(--m-accent);
+            font: inherit;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .menu-page .acct-bar button.acct-link:hover:not(:disabled) {
+            background: none;
+            border-color: transparent;
+            color: var(--m-accent-hover);
+            text-decoration: underline;
+        }
 </style>

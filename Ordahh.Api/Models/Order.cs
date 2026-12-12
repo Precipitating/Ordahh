@@ -1,4 +1,5 @@
 namespace Ordahh.Api.Models;
+
 public enum OrderType
 {
     Takeaway,
@@ -26,6 +27,9 @@ public class Order
     public OrderType OrderType { get; set; }     // Takeaway = 0, so existing orders stay valid
     public string? TableLabel { get; set; }
     public string? CustomerName { get; set; }
+
+    // set when a signed-in customer placed the order; null for guests
+    public int? CustomerId { get; set; }
 
     public string? RefundId { get; set; }
     public int RefundRetryCount { get; set; }

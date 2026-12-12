@@ -1,0 +1,289 @@
+body:has(.acct) {
+    background: var(--bg, #f7f5f2);
+}
+
+.acct {
+    --a-surface: var(--surface, #ffffff);
+    --a-border: var(--border, #e7e2da);
+    --a-text: var(--text, #1f2328);
+    --a-muted: var(--text-muted, #6b6560);
+    --a-accent: var(--accent, #c2410c);
+    --a-accent-hover: var(--accent-hover, #9a3412);
+    --a-accent-soft: var(--accent-soft, #ffedd5);
+    --a-ring: var(--accent-ring, rgba(194, 65, 12, 0.3));
+    --a-danger: var(--danger, #b91c1c);
+    --a-danger-soft: var(--danger-soft, #fee2e2);
+    --a-success: var(--success, #15803d);
+    --a-success-soft: var(--success-soft, #dcfce7);
+    --a-warning: var(--warning, #b45309);
+    --a-warning-soft: var(--warning-soft, #fef3c7);
+    --a-info: var(--info, #1d4ed8);
+    --a-info-soft: var(--info-soft, #dbeafe);
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 1.5rem 1rem 3rem;
+    color: var(--a-text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+    .acct *, .acct *::before, .acct *::after {
+        box-sizing: border-box;
+    }
+
+    .acct h1 {
+        margin: 0 0 0.5rem;
+        font-size: 1.75rem;
+        letter-spacing: -0.01em;
+    }
+
+    .acct h2 {
+        margin: 0 0 0.75rem;
+        font-size: 1.15rem;
+    }
+
+    .acct p {
+        margin: 0 0 0.75rem;
+    }
+
+    .acct a {
+        color: var(--a-accent);
+    }
+
+.acct-narrow {
+    max-width: 420px;
+    margin: 2rem auto;
+}
+
+.acct-card {
+    margin-bottom: 1rem;
+    padding: 1.25rem;
+    background: var(--a-surface);
+    border: 1px solid var(--a-border);
+    border-radius: 12px;
+}
+
+.acct-form {
+    display: grid;
+    gap: 0.85rem;
+}
+
+.acct-field {
+    display: grid;
+    gap: 0.25rem;
+    color: var(--a-muted);
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.acct-hint {
+    color: var(--a-muted);
+    font-size: 0.85rem;
+}
+
+.acct-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.acct-spread {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.acct input {
+    padding: 0.6rem 0.7rem;
+    font: inherit;
+    color: var(--a-text);
+    background: var(--a-surface);
+    border: 1px solid var(--a-border);
+    border-radius: 8px;
+}
+
+    .acct input:focus {
+        outline: none;
+        border-color: var(--a-accent);
+        box-shadow: 0 0 0 3px var(--a-ring);
+    }
+
+.acct-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0.5rem 1.1rem;
+    font: inherit;
+    font-weight: 600;
+    color: var(--a-text);
+    background: var(--a-surface);
+    border: 1px solid var(--a-border);
+    border-radius: 8px;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+    .acct-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+
+.acct a.acct-btn {
+    color: var(--a-text);
+}
+
+.acct-btn-primary, .acct a.acct-btn-primary {
+    color: #fff;
+    background: var(--a-accent);
+    border-color: var(--a-accent);
+}
+
+    .acct-btn-primary:hover:not(:disabled) {
+        background: var(--a-accent-hover);
+    }
+
+.acct-btn-danger {
+    color: #fff;
+    background: var(--a-danger);
+    border-color: var(--a-danger);
+}
+
+.acct-notice {
+    margin: 0 0 0.75rem;
+    padding: 0.6rem 0.8rem;
+    border-radius: 8px;
+    font-size: 0.95rem;
+}
+
+.acct-notice-error {
+    color: var(--a-danger);
+    background: var(--a-danger-soft);
+}
+
+.acct-notice-success {
+    color: var(--a-success);
+    background: var(--a-success-soft);
+}
+
+.acct-notice-warning {
+    color: var(--a-warning);
+    background: var(--a-warning-soft);
+}
+
+.acct-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+    margin-bottom: 1.25rem;
+    padding: 0.4rem 0.6rem;
+    background: var(--a-surface);
+    border: 1px solid var(--a-border);
+    border-radius: 10px;
+}
+
+    .acct-nav a, .acct-nav button {
+        padding: 0.4rem 0.8rem;
+        font: inherit;
+        font-weight: 600;
+        color: var(--a-muted);
+        background: none;
+        border: none;
+        border-radius: 6px;
+        text-decoration: none;
+        cursor: pointer;
+    }
+
+        .acct-nav a.router-link-exact-active {
+            color: var(--a-accent-hover);
+            background: var(--a-accent-soft);
+        }
+
+    .acct-nav .acct-push {
+        margin-left: auto;
+    }
+
+.acct-tabs {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+}
+
+    .acct-tabs button {
+        padding: 0.45rem 1rem;
+        font: inherit;
+        font-weight: 600;
+        color: var(--a-muted);
+        background: var(--a-surface);
+        border: 1px solid var(--a-border);
+        border-radius: 999px;
+        cursor: pointer;
+    }
+
+        .acct-tabs button.on {
+            color: var(--a-accent-hover);
+            background: var(--a-accent-soft);
+            border-color: var(--a-accent);
+        }
+
+.acct-lines {
+    margin: 0.5rem 0;
+    padding: 0;
+    list-style: none;
+}
+
+    .acct-lines li {
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        padding: 0.15rem 0;
+    }
+
+.acct .badge {
+    display: inline-block;
+    padding: 0.1rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--a-muted);
+    background: var(--a-border);
+}
+
+.acct .badge-accent {
+    color: var(--a-accent-hover);
+    background: var(--a-accent-soft);
+}
+
+.acct .badge-warning {
+    color: var(--a-warning);
+    background: var(--a-warning-soft);
+}
+
+.acct .badge-info {
+    color: var(--a-info);
+    background: var(--a-info-soft);
+}
+
+.acct .badge-success {
+    color: var(--a-success);
+    background: var(--a-success-soft);
+}
+
+.acct .badge-danger {
+    color: var(--a-danger);
+    background: var(--a-danger-soft);
+}
+
+/* the Sign in / My orders link on the menu page */
+.acct-link {
+    color: var(--accent, #c2410c);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+    .acct-link:hover {
+        text-decoration: underline;
+    }

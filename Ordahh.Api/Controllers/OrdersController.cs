@@ -309,6 +309,7 @@ public class OrdersController : ControllerBase
 
         var order = new Order
         {
+            CustomerId = User.GetCustomerId(),   // null for guests
             CreatedAt = DateTime.UtcNow,
             Status = OrderStatus.Received,
             IdempotencyKey = idempotencyKey,

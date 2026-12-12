@@ -47,6 +47,7 @@ public static class OrderMapping
         UnitPrice = oi.UnitPrice,
         OriginalUnitPrice = oi.OriginalUnitPrice,
         DiscountName = oi.DiscountName
+
     };
 
     private static string? CustomerRefundState(Order o) =>
